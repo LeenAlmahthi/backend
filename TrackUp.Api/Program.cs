@@ -29,8 +29,11 @@ builder.Services.AddCors(options =>
     options.AddPolicy("Frontend", policy =>
     {
         policy.WithOrigins(
-                builder.Configuration["Frontend:BaseUrl"]
-                ?? "http://localhost:5173")
+                "http://localhost:5173",
+                "https://trackup.tech",
+                "https://www.trackup.tech",
+                "https://trackup-roo9.onrender.com/"
+            )
             .AllowAnyHeader()
             .AllowAnyMethod()
             .AllowCredentials();
