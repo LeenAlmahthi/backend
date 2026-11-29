@@ -1,18 +1,21 @@
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
-using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Resend;
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using System.Text;
 using TrackUp.Api_.Application.DTOS;
 using TrackUp.Api_.Application.Interfaces;
+using TrackUp.Api_.Application.Interfaces.Course;
 using TrackUp.Api_.Application.Options;
 using TrackUp.Api_.Application.validation.AuthValidation;
 using TrackUp.Api_.Domain.Model;
+using TrackUp.Api_.Infrastructure.Courses;
 using TrackUp.Api_.Infrastructure.Data;
+using TrackUp.Api_.Infrastructure.Identity;
 using TrackUp.Api_.Infrastructure.IdentityAuth;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -20,6 +23,20 @@ var builder = WebApplication.CreateBuilder(args);
 // Add services to the container.
 
 builder.Services.AddControllers();
+
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("Frontend", policy =>
+    {
+        policy.WithOrigins(
+                builder.Configuration["Frontend:BaseUrl"]
+                ?? "http://localhost:5173")
+            .AllowAnyHeader()
+            .AllowAnyMethod()
+            .AllowCredentials();
+    });
+});
+
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddSwaggerGen();
 
@@ -28,6 +45,18 @@ builder.Services.AddDbContext<TrackUpDataContext>(options =>
     options.UseNpgsql(
         builder.Configuration.GetConnectionString("DefaultConnection")
     ));
+if (args.Length > 0)
+{
+    switch (args[0])
+    {
+        case "setup-admin":
+            return await IdentitySetupAdmin.RunAsync(builder.Configuration);
+
+        case "provision-course-api-key":
+        case "revoke-course-api-key":
+            return await CourseApiKeyCommand.RunAsync(args, builder.Configuration);
+    }
+}
 builder.Services.Configure<DataProtectionTokenProviderOptions>(options =>
 {
     options.TokenLifespan = TimeSpan.FromHours(24);
@@ -59,10 +88,27 @@ builder.Services.AddScoped<IGoogleIdTokenVerifier, GoogleIdTokenVerifier>();
 builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<IdentityAuth>();
 builder.Services.AddScoped<EmailConfirmationService>();
+builder.Services.AddScoped<ApiKeyFilter>();
+builder.Services.AddScoped<ActiveVerifiedUserFilter>();
+builder.Services.AddScoped<AdminRoleFilter>();
+builder.Services.AddSingleton<ApiKeyRateLimit>();
+builder.Services.AddScoped<ICourseCatalogService, CourseCatalogService>();
+builder.Services.AddScoped<ICourseManagementService, CourseManagementService>();
+builder.Services.AddScoped<IITFieldService, TFieldsService>();
+builder.Services.AddScoped<IQuestionService, QuestionService>();
+builder.Services.AddScoped<IAnswerService, AnswerService>();
+builder.Services.AddScoped<IMediaUploadService, MediaUploadService>();
+builder.Services.AddScoped<IMediaStorage, LocalMediaStorage>();
 //sign to Identity we need to connect the Application USer With a EF Core DbContext
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
 {
     options.User.RequireUniqueEmail = true;
+    options.Password.RequiredLength = 8;
+    options.Password.RequireUppercase = false;
+    options.Password.RequireLowercase = false;
+    options.Password.RequireDigit = false;
+    options.Password.RequireNonAlphanumeric = false;
+    options.Password.RequiredUniqueChars = 1;
     options.Lockout.AllowedForNewUsers = true;
     options.Lockout.MaxFailedAccessAttempts = 5;
     options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
@@ -124,42 +170,6 @@ builder.Services.AddAuthorization();
     //- Two-factor authentication, where applicable.
 var app = builder.Build();
 
-
-var requestLogger = app.Services
-    .GetRequiredService<ILoggerFactory>()
-    .CreateLogger("RequestDiagnostics");
-
-app.Use(async (context, next) =>
-{
-    requestLogger.LogInformation(
-        "HTTP REQUEST: {Method} {Path}",
-        context.Request.Method,
-        context.Request.Path
-    );
-
-    try
-    {
-        await next();
-    }
-    catch (Exception ex)
-    {
-        requestLogger.LogError(
-            ex,
-            "HTTP REQUEST FAILED: {Method} {Path}",
-            context.Request.Method,
-            context.Request.Path
-        );
-
-        throw;
-    }
-
-    requestLogger.LogInformation(
-        "HTTP RESPONSE: {Method} {Path} returned {StatusCode}",
-        context.Request.Method,
-        context.Request.Path,
-        context.Response.StatusCode
-    );
-}); 
 // Configure the HTTP request pipeline.
 app.UseExceptionHandler(exceptionApp =>
 {
@@ -186,16 +196,22 @@ app.UseExceptionHandler(exceptionApp =>
     });
 });
 
-// if (app.Environment.IsDevelopment())
+if (app.Environment.IsDevelopment())
+{
     app.UseSwagger();
     app.UseSwaggerUI();
-
+}
 
 app.UseHttpsRedirection();
 
-app.UseAuthentication();        
+app.UseStaticFiles();
+
+app.UseCors("Frontend");
+
+app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
 
 app.Run();
+return 0;

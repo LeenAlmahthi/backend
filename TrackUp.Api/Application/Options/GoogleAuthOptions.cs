@@ -1,4 +1,4 @@
-﻿namespace TrackUp.Api_.Application.Options
+namespace TrackUp.Api_.Application.Options
 {
     public class GoogleAuthOptions
     {

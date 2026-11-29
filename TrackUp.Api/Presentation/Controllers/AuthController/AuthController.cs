@@ -1,10 +1,11 @@
-﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
 using TrackUp.Api_.Application.DTOS;
 using TrackUp.Api_.Application.validation.AuthValidation;
 using TrackUp.Api_.Infrastructure.IdentityAuth;
+using TrackUp.Api_.Domain.Model;
 
 namespace TrackUp.Api_.Presentation.Controllers.Auth
 {
@@ -12,25 +13,29 @@ namespace TrackUp.Api_.Presentation.Controllers.Auth
     [Route("Api/[Controller]")]
     public class AuthController : ControllerBase
     {
-        
+
         private readonly SignUpResponse _SignUpResponse;
         private readonly AuthValidateSignUpRequest _AuthValidateSignUpRequest;
         private readonly AuthValidateGoogleSignUpRequest _AuthValidateGoogleSignUpRequest;
         private readonly IdentityAuth _IdentityAuth;
         private readonly EmailConfirmationService _EmailConfirmationService;
+        private readonly UserManager<ApplicationUser> _userManager;
         public AuthController(
             AuthValidateSignUpRequest _authValidateSignUpRequest,
             AuthValidateGoogleSignUpRequest authValidateGoogleSignUpRequest,
             EmailConfirmationService emailConfirmationService,
             SignUpResponse signUpResponse,
-            IdentityAuth identityAuth)
+            IdentityAuth identityAuth,
+            UserManager<ApplicationUser> userManager)
         {
             _AuthValidateSignUpRequest = _authValidateSignUpRequest;
             _AuthValidateGoogleSignUpRequest = authValidateGoogleSignUpRequest;
             _SignUpResponse = signUpResponse;
             _IdentityAuth = identityAuth;
-            _EmailConfirmationService = emailConfirmationService;    
+            _EmailConfirmationService = emailConfirmationService;
+            _userManager = userManager;
         }
+
         [HttpPost("Register")]
         public async Task<ActionResult> Register(SignUpRequest request)
         {
@@ -40,13 +45,44 @@ namespace TrackUp.Api_.Presentation.Controllers.Auth
             IdentityResult result = await _IdentityAuth.RegisterUserAsync(request);
 
             if (!result.Succeeded)
-                return Conflict(_SignUpResponse.CustomResponse(409));
+            {
+                if (result.Errors.Any(error =>
+                    error.Code == "DuplicateEmail" ||
+                    error.Code == "DuplicateUserName"))
+                {
+                    return Conflict(
+                        _SignUpResponse.CustomResponse("EMAIL_ALREADY_EXISTS"));
+                }
+
+                var passwordErrors = result.Errors
+                    .Where(error => error.Code.StartsWith("Password"))
+                    .Select(error => error.Description)
+                    .ToArray();
+
+                if (passwordErrors.Length > 0)
+                {
+                    ModelState.AddModelError(
+                        nameof(SignUpRequest.Password),
+                        string.Join(" ", passwordErrors));
+
+                    return ValidationProblem(ModelState);
+                }
+
+                return BadRequest(
+                    _SignUpResponse.CustomResponse("INVALID_REQUEST"));
+            }
 
             var emailResult =
                 await _EmailConfirmationService.SendConfirmationEmailAsync(request.Email);
+
             if (emailResult.Succeeded)
-                return Created(string.Empty, _SignUpResponse.CustomResponse("REGISTRATION_SUCCESS"));
-            return Created(string.Empty, _SignUpResponse.CustomResponse(201));
+                return Created(
+                    string.Empty,
+                    _SignUpResponse.CustomResponse("REGISTRATION_SUCCESS"));
+
+            return Created(
+                string.Empty,
+                _SignUpResponse.CustomResponse("REGISTRATION_EMAIL_FAILED"));
         }
 
         [HttpPost("GoogleRegister")]
@@ -56,7 +92,6 @@ namespace TrackUp.Api_.Presentation.Controllers.Auth
                 return BadRequest(_SignUpResponse.CustomResponse(400));
 
             var result = await _IdentityAuth.RegisterGoogleUserAsync(request);
-            Console.WriteLine($"\n\n\n\n\n\n\nGoogle Registration Status: {result.Status}\n\n\n\n");
             if (result.Status is GoogleSignUpStatus.InvalidToken or GoogleSignUpStatus.UnverifiedGoogleEmail)
                 return BadRequest(_SignUpResponse.CustomResponse("GOOGLE_REGISTRATION_FAILED"));
             if (result.Status == GoogleSignUpStatus.AlreadyRegistered)
@@ -90,6 +125,47 @@ namespace TrackUp.Api_.Presentation.Controllers.Auth
             return AuthResultResponse(result);
         }
 
+        [Authorize]
+        [HttpGet("Me")]
+        public async Task<IActionResult> Me()
+        {
+            var user = await _userManager.GetUserAsync(User);
+            return user is null ? Unauthorized() : Ok(ToSessionUser(user));
+        }
+
+        [AllowAnonymous]
+        [HttpPost("Session")]
+        public async Task<IActionResult> Session()
+        {
+            // JwtBearer middleware has already checked a valid access-token cookie.
+            if (User.Identity?.IsAuthenticated == true)
+            {
+                var user = await _userManager.GetUserAsync(User);
+                if (user is not null)
+                    return Ok(new { authenticated = true, user = ToSessionUser(user) });
+            }
+
+            // If the short-lived access token expired, resume via the refresh cookie.
+            var refreshToken = Request.Cookies["refresh_token"];
+            if (string.IsNullOrWhiteSpace(refreshToken))
+            {
+                if (Request.Cookies.ContainsKey("access_token"))
+                    ClearAuthCookies();
+
+                return Ok(new { authenticated = false, user = (object?)null });
+            }
+
+            var result = await _IdentityAuth.RefreshAsync(refreshToken);
+            if (result.Status != AuthResultStatus.Success ||
+                result.Tokens is null || result.User is null)
+            {
+                ClearAuthCookies();
+                return Ok(new { authenticated = false, user = (object?)null });
+            }
+
+            SetAuthCookies(result.Tokens);
+            return Ok(new { authenticated = true, user = ToSessionUser(result.User) });
+        }
 
         [HttpPost("Refresh")]
         public async Task<IActionResult> Refresh()
@@ -170,8 +246,6 @@ namespace TrackUp.Api_.Presentation.Controllers.Auth
             if (result.Status == AuthResultStatus.Success && result.Tokens is not null)
             {
                 SetAuthCookies(result.Tokens);
-                Console.WriteLine($"\n\n\n\n\nNew Access Token: {result.Tokens.AccessToken}\n\n\n\n");
-
                 return Ok(new
                 {
                     message = "Authentication successful"
@@ -221,6 +295,14 @@ namespace TrackUp.Api_.Presentation.Controllers.Auth
                     Path = "/Api/Auth"
                 });
         }
+
+        private static object ToSessionUser(ApplicationUser user) => new
+        {
+            id = user.Id,
+            firstName = user.FirstName,
+            lastName = user.LastName,
+            email = user.Email ?? string.Empty
+        };
 
         private void ClearAuthCookies()
         {

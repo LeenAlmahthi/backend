@@ -1,0 +1,46 @@
+
+# =========================
+# Frontend (React / Node.js)
+# =========================
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+*.log
+
+# =========================
+# Backend (ASP.NET Core)
+# =========================
+[Bb]in/
+[Oo]bj/
+.vs/
+*.user
+*.suo
+TestResults/
+
+# =========================
+# Environment & Secrets
+# =========================
+.env
+.env.*
+!.env.example
+!.env.*.example
+**/appsettings.Development.json
+**/appsettings.Local.json
+*.pfx
+
+# =========================
+# IDE / Editor
+# =========================
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/tasks.json
+.idea/
+
+# =========================
+# OS Files
+# =========================
+.DS_Store
+Thumbs.db

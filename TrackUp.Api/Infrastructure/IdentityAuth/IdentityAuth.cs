@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity;
 using System.Security.Cryptography;
 using TrackUp.Api_.Application.DTOS;
 using TrackUp.Api_.Application.Interfaces;
@@ -259,8 +259,6 @@ namespace TrackUp.Api_.Infrastructure.IdentityAuth
             var user = await _userManager.FindByEmailAsync(request.Email);
             if (user is null)
                 return AuthResult.Failure(AuthResultStatus.InvalidCredentials);
-            if (!user.EmailConfirmed)
-                return AuthResult.Failure(AuthResultStatus.EmailNotConfirmed);
             if (user.PasswordHash is null)
                 return AuthResult.Failure(AuthResultStatus.ExternalAccountOnly);
 
@@ -271,6 +269,8 @@ namespace TrackUp.Api_.Infrastructure.IdentityAuth
             if (!result.Succeeded)
                 return AuthResult.Failure(AuthResultStatus.InvalidCredentials);
 
+            if (!user.EmailConfirmed)
+                return AuthResult.Failure(AuthResultStatus.EmailNotConfirmed);
             return new AuthResult
             {
                 Status = AuthResultStatus.Success,
@@ -299,7 +299,8 @@ namespace TrackUp.Api_.Infrastructure.IdentityAuth
             return new AuthResult
             {
                 Status = AuthResultStatus.Success,
-                Tokens = tokens
+                Tokens = tokens,
+                User = user
             };
         }
         public async Task LogoutAsync(string refreshToken)
