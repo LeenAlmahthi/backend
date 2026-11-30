@@ -315,6 +315,17 @@ public class EmailConfirmationService(
         }
 
         _logger.LogInformation("Reading email HTML template.");
+        _logger.LogInformation(
+    "ContentRootPath: {Root}",
+    _environment.ContentRootPath);
+
+_logger.LogInformation(
+    "Template full path: {Path}",
+    templatePath);
+
+_logger.LogInformation(
+    "Template exists: {Exists}",
+    File.Exists(templatePath));
 
         var htmlBody = await File.ReadAllTextAsync(templatePath);
 
