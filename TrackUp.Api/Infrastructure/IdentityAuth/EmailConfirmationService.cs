@@ -47,6 +47,7 @@ public class EmailConfirmationService(
         }
         catch
         {
+            Console.WriteLine($"\n\n\n\n\n\nFAILES IN SEND THE EMAIL\n\n\n\n\n"); // Debugging line
             await InvalidateConfirmationTokenAsync(user);
             return IdentityResult.Failed();
         }
