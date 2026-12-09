@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity;
-using Microsoft.JSInterop.Infrastructure;
+using TrackUp.Api_.Domain.Model.Auth;
+using TrackUp.Api_.Domain.Model.Courses;
 
 namespace TrackUp.Api_.Domain.Model
 {
@@ -17,6 +18,17 @@ namespace TrackUp.Api_.Domain.Model
         public string? EmailConfirmationTokenHash { get; set; }
         public DateTime? EmailConfirmationTokenExpiresAt { get; set; }
         public DateTime? LastConfirmationEmailSentAt { get; set; }
-    public string AccountStatus { get; set; } = "active";
+        public string AccountStatus { get; set; } = "active";
+
+        public string? Bio { get; set; }
+        public string? ProfessionalPosition { get; set; }
+        public string? LinkedInUrl { get; set; }
+        public string? GitHubUrl { get; set; }
+        public string? PortfolioUrl { get; set; }
+
+        public Guid? AvatarMediaId { get; set; }
+        public MediaFile? AvatarMedia { get; set; }
+
+        public ICollection<UserITField> UserITFields { get; set; } = new List<UserITField>();
     }
 }

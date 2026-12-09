@@ -1,0 +1,70 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+    <title>TrackUp SignalR Test</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/10.0.0/signalr.min.js"></script>
+</head>
+<body>
+    <h2>TrackUp Chat Test</h2>
+
+    <input id="token" placeholder="Paste JWT token" style="width: 500px" />
+    <button onclick="connect()">Connect</button>
+
+    <hr />
+
+    <input id="conversationId" placeholder="Conversation ID" />
+    <button onclick="joinConversation()">Join Conversation</button>
+
+    <h3>Received Messages</h3>
+    <ul id="messages"></ul>
+
+    <script>
+        let connection;
+
+        async function connect() {
+            const token = document.getElementById("token").value;
+
+            connection = new signalR.HubConnectionBuilder()
+                .withUrl("https://localhost:7071/hubs/chat", {
+                    accessTokenFactory: () => token
+                })
+                .withAutomaticReconnect()
+                .build();
+
+            connection.on("ReceiveMessage", message => {
+                const li = document.createElement("li");
+                li.textContent =
+                    `${message.senderName}: ${message.content}`;
+
+                document.getElementById("messages").appendChild(li);
+            });
+
+            try {
+                await connection.start();
+                alert("Connected successfully!");
+            } catch (error) {
+                console.error(error);
+                alert("Connection failed: " + error);
+            }
+        }
+
+        async function joinConversation() {
+            const conversationId =
+                document.getElementById("conversationId").value;
+
+            try {
+                await connection.invoke(
+                    "JoinConversation",
+                    conversationId
+                );
+
+                alert("Joined conversation successfully!");
+            } catch (error) {
+                console.error(error);
+                alert("Join failed: " + error);
+            }
+        }
+    </script>
+</body>
+</html>

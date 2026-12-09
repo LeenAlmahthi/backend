@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore;
 using TrackUp.Api_.Application.DTOS.Courses;
 using TrackUp.Api_.Application.Interfaces;
 using TrackUp.Api_.Domain.Model;
-using TrackUp.Api_.Domain.Model.Courses;
 using TrackUp.Api_.Infrastructure.Data;
 using CourseAnswerDto = TrackUp.Api_.Application.DTOS.Courses.CourseAnswerDto;
 using CourseQuestionDto = TrackUp.Api_.Application.DTOS.Courses.CourseQuestionDto;
@@ -46,6 +45,7 @@ public sealed class QuestionService(
                 CourseId = question.CourseId,
                 UserId = question.UserId,
                 AuthorName = CourseServiceHelpers.AuthorName(question.User),
+                Title = question.Title,
                 Body = question.Body,
                 CreatedAt = question.CreatedAt,
                 UpdatedAt = question.UpdatedAt,
@@ -93,6 +93,7 @@ public sealed class QuestionService(
             Id = Guid.NewGuid(),
             CourseId = courseId,
             UserId = userId,
+            Title = CourseServiceHelpers.Clean(request.Title),
             Body = CourseServiceHelpers.Clean(request.Body),
             CreatedAt = now,
             UpdatedAt = now
@@ -130,6 +131,7 @@ public sealed class QuestionService(
             return false;
         }
 
+        question.Title = CourseServiceHelpers.Clean(request.Title);
         question.Body = CourseServiceHelpers.Clean(request.Body);
         question.UpdatedAt = DateTimeOffset.UtcNow;
 

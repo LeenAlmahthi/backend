@@ -9,14 +9,26 @@ using System.Security.Claims;
 using System.Text;
 using TrackUp.Api_.Application.DTOS;
 using TrackUp.Api_.Application.Interfaces;
+using TrackUp.Api_.Application.Interfaces.Chat;
+using TrackUp.Api_.Application.Interfaces.Connections;
 using TrackUp.Api_.Application.Interfaces.Course;
+using TrackUp.Api_.Application.Interfaces.Hackathon;
+using TrackUp.Api_.Application.Interfaces.Profile;
 using TrackUp.Api_.Application.Options;
+using TrackUp.Api_.Application.Services.Chat;
 using TrackUp.Api_.Application.validation.AuthValidation;
+using TrackUp.Api_.Common.Exceptions;
 using TrackUp.Api_.Domain.Model;
+using TrackUp.Api_.Infrastructure.Connections;
 using TrackUp.Api_.Infrastructure.Courses;
 using TrackUp.Api_.Infrastructure.Data;
+using TrackUp.Api_.Infrastructure.Hackathon;
 using TrackUp.Api_.Infrastructure.Identity;
 using TrackUp.Api_.Infrastructure.IdentityAuth;
+using TrackUp.Api_.Infrastructure.Presence;
+using TrackUp.Api_.Infrastructure.Profile;
+using TrackUp.Api_.Infrastructure.Services.Chat;
+using TrackUp.Api_.Presentation.Hubs;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -29,11 +41,11 @@ builder.Services.AddCors(options =>
     options.AddPolicy("Frontend", policy =>
     {
         policy.WithOrigins(
-                "http://localhost:5173",
+                   "http://localhost:5173",
                 "https://trackup.tech",
                 "https://www.trackup.tech",
                 "https://trackup-roo9.onrender.com/"
-            )
+            ) 
             .AllowAnyHeader()
             .AllowAnyMethod()
             .AllowCredentials();
@@ -90,19 +102,29 @@ builder.Services.AddScoped<SignUpResponse>();
 builder.Services.AddScoped<IGoogleIdTokenVerifier, GoogleIdTokenVerifier>();
 builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<IdentityAuth>();
+builder.Services.AddScoped<ITeamsService, TeamsService>();
 builder.Services.AddScoped<EmailConfirmationService>();
 builder.Services.AddScoped<ApiKeyFilter>();
 builder.Services.AddScoped<ActiveVerifiedUserFilter>();
 builder.Services.AddScoped<AdminRoleFilter>();
+builder.Services.AddScoped<ITeamJoinRequestService,TeamJoinRequestService>();
+builder.Services.AddScoped<ISavedHackathonService,SavedHackathonService>();
 builder.Services.AddSingleton<ApiKeyRateLimit>();
+builder.Services.AddScoped<HackathonManagementServiceHelper>();
+builder.Services.AddScoped<IMyRequestService, MyRequestService>();
 builder.Services.AddScoped<ICourseCatalogService, CourseCatalogService>();
 builder.Services.AddScoped<ICourseManagementService, CourseManagementService>();
 builder.Services.AddScoped<IITFieldService, TFieldsService>();
 builder.Services.AddScoped<IQuestionService, QuestionService>();
 builder.Services.AddScoped<IAnswerService, AnswerService>();
+builder.Services.AddScoped<IPublicHackathonService, PublicHackathonService>();
+builder.Services.AddScoped<IHackathonManagementService, HackathonManagementService>();
 builder.Services.AddScoped<IMediaUploadService, MediaUploadService>();
+builder.Services.AddScoped<IProfileService, ProfileService>();
+builder.Services.AddScoped<IMessageService, MessageService>();
+builder.Services.AddScoped<IConversationService, ConversationService>();
+builder.Services.AddScoped<IConnectionService, ConnectionService>();
 builder.Services.AddScoped<IMediaStorage, LocalMediaStorage>();
-//sign to Identity we need to connect the Application USer With a EF Core DbContext
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
 {
     options.User.RequireUniqueEmail = true;
@@ -145,7 +167,17 @@ builder.Services.AddAuthentication(options =>
     {
         OnMessageReceived = context =>
         {
-            context.Token = context.Request.Cookies["access_token"];
+            // Prefer the existing access-token cookie used by the API.
+            var isChatHubRequest = context.HttpContext.Request.Path.StartsWithSegments("/hubs/chat");
+            var token = isChatHubRequest
+                ? context.Request.Query["access_token"].FirstOrDefault()
+                : null;
+
+            // The API also supports the existing HttpOnly access-token cookie.
+            if (string.IsNullOrWhiteSpace(token))
+                token = context.Request.Cookies["access_token"];
+
+            context.Token = token;
             return Task.CompletedTask;
         },
         OnTokenValidated = async context =>
@@ -160,45 +192,49 @@ builder.Services.AddAuthentication(options =>
 
             var userManager = context.HttpContext.RequestServices.GetRequiredService<UserManager<ApplicationUser>>();
             var user = await userManager.FindByIdAsync(userId);
-            if (user is null)
-                context.Fail("Account is unavailable.");
+            if (user is null || !user.EmailConfirmed || user.AccountStatus != "active")
+            {
+                context.Fail("Account is unavailable or not eligible to use protected features.");
+                return;
+            }
+
+            // The access token is tied to the same device session as its refresh token.
+            // Revoking or expiring that session invalidates subsequent API and Hub handshakes.
+            var sessionIdValue = context.Principal?.FindFirst("sid")?.Value;
+            if (!int.TryParse(sessionIdValue, out var sessionId))
+            {
+                context.Fail("Missing or invalid session identifier.");
+                return;
+            }
+
+            var dataContext = context.HttpContext.RequestServices.GetRequiredService<TrackUpDataContext>();
+            var sessionIsActive = await dataContext.RefreshTokens.AnyAsync(session =>
+                session.Id == sessionId &&
+                session.UserId == userId &&
+                session.RevokedAt == null &&
+                session.ExpiresAt > DateTime.UtcNow);
+
+            if (!sessionIsActive)
+                context.Fail("The login session is expired or revoked.");
         }
     };
 });
 builder.Services.AddAuthorization();
-    // This registers providers that generate and validate tokens for specific Identity operations, such as:
-    //-Password reset.
-    //- Email confirmation.
-    //- Changing an email address.
-    //- Two-factor authentication, where applicable.
+
+// Global Exception Handling
+builder.Services.AddSignalR();
+builder.Services.AddSingleton<PresenceTracker>();
+builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
+builder.Services.AddProblemDetails();
+// This registers providers that generate and validate tokens for specific Identity operations, such as:
+//-Password reset.
+//- Email confirmation.
+//- Changing an email address.
+//- Two-factor authentication, where applicable.
+
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
-app.UseExceptionHandler(exceptionApp =>
-{
-    exceptionApp.Run(async context =>
-    {
-        var exceptionFeature =
-            context.Features.Get<Microsoft.AspNetCore.Diagnostics.IExceptionHandlerPathFeature>();
-        var logger = context.RequestServices
-            .GetRequiredService<ILoggerFactory>()
-            .CreateLogger("GlobalExceptionHandler");
-
-        if (exceptionFeature?.Error is not null)
-        {
-            logger.LogError(
-                exceptionFeature.Error,
-                "Unhandled exception while processing {Path}.",
-                context.Request.Path);
-        }
-
-        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
-        context.Response.ContentType = "application/json";
-        await context.Response.WriteAsJsonAsync(
-            new SignUpResponse().CustomResponse("INTERNAL_ERROR"));
-    });
-});
-
+app.UseExceptionHandler();
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
@@ -214,7 +250,9 @@ app.UseCors("Frontend");
 app.UseAuthentication();
 app.UseAuthorization();
 
+
 app.MapControllers();
+app.MapHub<ChatHub>("/hubs/chat");
 
 app.Run();
 return 0;

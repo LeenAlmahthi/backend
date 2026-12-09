@@ -9,7 +9,8 @@ public sealed class MediaUploadService(
     TrackUpDataContext db,
     IMediaStorage storage) : IMediaUploadService
 {
-    private const int MaximumFileSizeBytes = 10 * 1024 * 1024;
+    private const int MaximumGeneralFileSizeBytes = 10 * 1024 * 1024;
+    private const int MaximumAvatarFileSizeBytes = 2 * 1024 * 1024;
 
     private static readonly IReadOnlyDictionary<string, (string Extension, byte[] Signature)> SupportedTypes =
         new Dictionary<string, (string, byte[])>(StringComparer.OrdinalIgnoreCase)
@@ -40,19 +41,24 @@ public sealed class MediaUploadService(
             throw new ArgumentException("The image file cannot be empty.");
         }
 
-        if (sizeBytes > MaximumFileSizeBytes)
+        if (!SupportedPurposes.Contains(purpose))
         {
-            throw new ArgumentException("The image file cannot exceed 10 MB.");
+            throw new ArgumentException("Purpose must be avatar, course, or hackathon.");
+        }
+
+        var maximumFileSizeBytes = purpose == "avatar"
+            ? MaximumAvatarFileSizeBytes
+            : MaximumGeneralFileSizeBytes;
+
+        if (sizeBytes > maximumFileSizeBytes)
+        {
+            var maximumSizeLabel = purpose == "avatar" ? "2 MiB" : "10 MB";
+            throw new ArgumentException($"The {purpose} image cannot exceed {maximumSizeLabel}.");
         }
 
         if (!SupportedTypes.TryGetValue(mediaType, out var typeInfo))
         {
             throw new ArgumentException("Only JPEG, PNG, and WebP images are supported.");
-        }
-
-        if (!SupportedPurposes.Contains(purpose))
-        {
-            throw new ArgumentException("Purpose must be avatar, course, or hackathon.");
         }
 
         if (!content.CanSeek)

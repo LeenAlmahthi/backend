@@ -7,6 +7,7 @@ public class CourseQuestion
     public Guid Id { get; set; }
     public Guid CourseId { get; set; }
     public string UserId { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
     public string Body { get; set; } = string.Empty;
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }

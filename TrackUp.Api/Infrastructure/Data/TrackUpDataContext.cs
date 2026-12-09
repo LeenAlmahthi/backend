@@ -1,7 +1,11 @@
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using TrackUp.Api_.Domain.Model;
+using TrackUp.Api_.Domain.Model.Auth;
+using TrackUp.Api_.Domain.Model.Chat;
+using TrackUp.Api_.Domain.Model.Connections;
 using TrackUp.Api_.Domain.Model.Courses;
+using TrackUp.Api_.Domain.Model.Hackathon;
 
 namespace TrackUp.Api_.Infrastructure.Data
 {
@@ -13,24 +17,251 @@ namespace TrackUp.Api_.Infrastructure.Data
         {
         }
 
+        public DbSet<Hackathons> Hackathons => Set<Hackathons>();
+        public DbSet<HackathonTranslation> HackathonTranslations => Set<HackathonTranslation>();
+
         public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+        public DbSet<Teams> Teams => Set<Teams>();
+        public DbSet<TeamITFields> TeamITFields => Set<TeamITFields>();
         public DbSet<Course> Courses => Set<Course>();
+        public DbSet<SavedHackathon> SavedHackathons => Set<SavedHackathon>();
         public DbSet<ITField> ITFields => Set<ITField>();
         public DbSet<CourseTranslation> CourseTranslations => Set<CourseTranslation>();
         public DbSet<SavedCourse> SavedCourses => Set<SavedCourse>();
         public DbSet<CourseQuestion> CourseQuestions => Set<CourseQuestion>();
         public DbSet<CourseAnswer> CourseAnswers => Set<CourseAnswer>();
         public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
+        public DbSet<TeamJoinRequest> TeamJoinRequests { get; set; }
         public DbSet<MediaFile> MediaFiles => Set<MediaFile>();
+        public DbSet<TeamMember> TeamMembers { get; set; }
+        public DbSet<Conversation> Conversations => Set<Conversation>();
+        public DbSet<Message> Messages => Set<Message>();
+        public DbSet<Connection> Connections => Set<Connection>();
+        public DbSet<UserITField> UserITFields => Set<UserITField>();
 
         protected override void OnModelCreating(ModelBuilder builder)
         {
             base.OnModelCreating(builder);
 
+
+            builder.Entity<Conversation>(entity =>
+            {
+                entity.HasKey(c => c.Id);
+
+                // User One relationship
+                entity.HasOne(c => c.UserOne)
+                    .WithMany()
+                    .HasForeignKey(c => c.UserOneId)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                // User Two relationship
+                entity.HasOne(c => c.UserTwo)
+                    .WithMany()
+                    .HasForeignKey(c => c.UserTwoId)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                // Prevent duplicate conversations
+                entity.HasIndex(c => new
+                {
+                    c.UserOneId,
+                    c.UserTwoId
+                }).IsUnique();
+
+                // Conversation -> Messages (One-to-Many)
+                entity.HasMany(c => c.Messages)
+                    .WithOne(m => m.Conversation)
+                    .HasForeignKey(m => m.ConversationId)
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            builder.Entity<Message>(entity =>
+            {
+                entity.HasKey(m => m.Id);
+
+                entity.Property(m => m.Content)
+                    .IsRequired()
+                    .HasMaxLength(2000);
+
+                entity.Property(m => m.ClientMessageId)
+                    .IsRequired();
+
+                entity.HasIndex(m => new { m.SenderId, m.ClientMessageId })
+                    .IsUnique();
+
+                // Message -> Sender
+                entity.HasOne(m => m.Sender)
+                    .WithMany()
+                    .HasForeignKey(m => m.SenderId)
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            builder.Entity<Connection>(entity =>
+            {
+                entity.HasKey(x => x.Id);
+
+                entity.Property(x => x.Status)
+                    .IsRequired()
+                    .HasMaxLength(12);
+
+                entity.Property(x => x.RequestedBy).IsRequired();
+                entity.Property(x => x.UserLowId).IsRequired();
+                entity.Property(x => x.UserHighId).IsRequired();
+                entity.Property(x => x.RequestCycleId).IsRequired();
+
+                entity.HasIndex(x => new { x.UserLowId, x.UserHighId })
+                    .IsUnique();
+
+                entity.HasIndex(x => x.RequestCycleId)
+                    .IsUnique();
+
+                entity.HasOne<ApplicationUser>()
+                    .WithMany()
+                    .HasForeignKey(x => x.UserLowId)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne<ApplicationUser>()
+                    .WithMany()
+                    .HasForeignKey(x => x.UserHighId)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne<ApplicationUser>()
+                    .WithMany()
+                    .HasForeignKey(x => x.RequestedBy)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.ToTable(table =>
+                {
+                    table.HasCheckConstraint(
+                        "CK_Connections_Status",
+                        "\"Status\" IN ('pending', 'accepted', 'rejected', 'cancelled', 'disconnected')");
+                    table.HasCheckConstraint(
+                        "CK_Connections_UserPair",
+                        "\"UserLowId\" < \"UserHighId\"");
+                    table.HasCheckConstraint(
+                        "CK_Connections_RequestedBy",
+                        "\"RequestedBy\" = \"UserLowId\" OR \"RequestedBy\" = \"UserHighId\"");
+                });
+            });
+
+            builder.Entity<TeamMember>(entity =>
+            {
+                entity.HasKey(x => new { x.TeamId, x.UserId });
+
+                entity.HasOne(x => x.Team)
+                    .WithMany(t => t.TeamMembers)
+                    .HasForeignKey(x => x.TeamId)
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                entity.HasOne(x => x.User)
+                    .WithMany()
+                    .HasForeignKey(x => x.UserId)
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
+            builder.Entity<SavedHackathon>(entity =>
+            {
+                entity.HasKey(x => new { x.UserId, x.HackathonId });
+            });
+
+            builder.Entity<TeamJoinRequest>(entity =>
+            {
+                entity.HasKey(x => x.Id);
+
+                entity.Property(x => x.RequesterUserId)
+                    .IsRequired();
+
+                entity.Property(x => x.Note)
+                    .HasMaxLength(500);
+
+                entity.Property(x => x.Status)
+                    .HasMaxLength(20)
+                    .IsRequired();
+
+                entity.HasOne(x => x.Team)
+                    .WithMany()
+                    .HasForeignKey(x => x.TeamId)
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                entity.HasOne(x => x.Requester)
+                    .WithMany()
+                    .HasForeignKey(x => x.RequesterUserId)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(x => x.TeamOwner)
+                        .WithMany()
+                        .HasForeignKey(x => x.TeamOwnerId)
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(x => x.ITField)
+                    .WithMany()
+                    .HasForeignKey(x => x.ITFieldId)
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            builder.Entity<Hackathons>()
+                .HasMany(h => h.ITFields)
+                .WithMany(i => i.Hackathons)
+                .UsingEntity(j => j.ToTable("HackathonITFields"));
+            builder.Entity<HackathonTranslation>(entity =>
+            {
+                entity.HasKey(t => new
+                {
+                    t.HackathonId,
+                    t.LanguageCode
+                });
+
+                entity.HasOne(t => t.Hackathons)
+                    .WithMany(h => h.Translations)
+                    .HasForeignKey(t => t.HackathonId)
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+            builder.Entity<Teams>(entity =>
+            {
+                entity.ToTable("teams");
+                entity.HasKey(team => team.Id);
+                entity.Property(team => team.Id).HasColumnName("id");
+                entity.Property(team => team.HackthonId).HasColumnName("hackthon_id");
+                entity.Property(team => team.OwnerId).HasColumnName("owner_id");
+                entity.Property(team => team.TeamName).HasColumnName("team_name").HasMaxLength(150).IsRequired();
+                entity.Property(team => team.Description).HasColumnName("description").HasMaxLength(1000);
+                entity.Property(team => team.TeamSize).HasColumnName("team_size");
+                entity.HasMany(team => team.Skills)
+                    .WithOne(skill => skill.Team)
+                    .HasForeignKey(skill => skill.TeamId)
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
             builder.Entity<ApplicationUser>(entity =>
             {
                 entity.Property(user => user.AccountStatus).HasColumnName("account_status").HasMaxLength(12).HasDefaultValue("active").IsRequired();
+                entity.Property(user => user.Bio).HasColumnName("bio").HasMaxLength(500);
+                entity.Property(user => user.ProfessionalPosition).HasColumnName("professional_position").HasMaxLength(150);
+                entity.Property(user => user.LinkedInUrl).HasColumnName("linkedin_url");
+                entity.Property(user => user.GitHubUrl).HasColumnName("github_url");
+                entity.Property(user => user.PortfolioUrl).HasColumnName("portfolio_url");
+                entity.Property(user => user.AvatarMediaId).HasColumnName("avatar_id");
+                entity.HasIndex(user => user.AvatarMediaId).IsUnique().HasDatabaseName("ix_asp_net_users_avatar_id");
+                entity.HasOne(user => user.AvatarMedia)
+                    .WithMany(file => file.AvatarUsers)
+                    .HasForeignKey(user => user.AvatarMediaId)
+                    .OnDelete(DeleteBehavior.SetNull);
                 entity.ToTable(table => table.HasCheckConstraint("CK_AspNetUsers_AccountStatus", "account_status IN ('active', 'suspended', 'deleted')"));
+            });
+
+            builder.Entity<UserITField>(entity =>
+            {
+                entity.ToTable("user_it_fields");
+                entity.HasKey(link => new { link.UserId, link.ITFieldId });
+                entity.Property(link => link.UserId).HasColumnName("user_id");
+                entity.Property(link => link.ITFieldId).HasColumnName("it_field_id");
+                entity.HasOne(link => link.User)
+                    .WithMany(user => user.UserITFields)
+                    .HasForeignKey(link => link.UserId)
+                    .OnDelete(DeleteBehavior.Cascade);
+                entity.HasOne(link => link.ITField)
+                    .WithMany(field => field.UserITFields)
+                    .HasForeignKey(link => link.ITFieldId)
+                    .OnDelete(DeleteBehavior.Restrict);
+                entity.HasIndex(link => link.ITFieldId).HasDatabaseName("ix_user_it_fields_it_field_id");
             });
 
             builder.Entity<RefreshToken>(entity =>
@@ -161,6 +392,7 @@ namespace TrackUp.Api_.Infrastructure.Data
                 entity.Property(question => question.Id).HasColumnName("id");
                 entity.Property(question => question.CourseId).HasColumnName("course_id");
                 entity.Property(question => question.UserId).HasColumnName("user_id");
+                entity.Property(question => question.Title).HasColumnName("title").HasMaxLength(150).IsRequired();
                 entity.Property(question => question.Body).HasColumnName("body").HasMaxLength(2000).IsRequired();
                 entity.Property(question => question.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("now()");
                 entity.Property(question => question.UpdatedAt).HasColumnName("updated_at");

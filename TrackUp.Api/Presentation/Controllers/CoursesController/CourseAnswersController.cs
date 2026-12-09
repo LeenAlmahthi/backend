@@ -13,7 +13,7 @@ public sealed class CourseAnswersController(IAnswerService courses) : Controller
 {
     [Authorize]
     [ServiceFilter(typeof(ActiveVerifiedUserFilter))]
-    [HttpPost("{questionId:guid}")]
+    [HttpPost("{Id:guid}")]
     public async Task<IActionResult> Create(
         Guid questionId,
         CourseAnswerWriteDto request,

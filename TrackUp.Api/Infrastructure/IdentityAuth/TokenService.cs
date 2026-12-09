@@ -44,7 +44,7 @@ public sealed class TokenService(
         return new TokenResponse
         {
             SessionId = session.Id,
-            AccessToken = CreateAccessToken(user),
+            AccessToken = CreateAccessToken(user, session.Id),
             RefreshToken = refreshToken,
             ExpiresIn = _options.AccessTokenExpirationMinutes * 60
         };
@@ -89,14 +89,15 @@ public sealed class TokenService(
     public static string Hash(string value) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
-    private string CreateAccessToken(ApplicationUser user)
+    private string CreateAccessToken(ApplicationUser user, int sessionId)
     {
         var claims = new List<Claim>
         {
             new(JwtRegisteredClaimNames.Sub, user.Id),
             new(JwtRegisteredClaimNames.Email, user.Email ?? string.Empty),
             new(ClaimTypes.NameIdentifier, user.Id),
-            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
+            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+            new("sid", sessionId.ToString())
         };
 
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_options.SecretKey));
@@ -144,7 +145,7 @@ public sealed class TokenService(
         return new TokenResponse
         {
             SessionId = session.Id,
-            AccessToken = CreateAccessToken(user),
+            AccessToken = CreateAccessToken(user, session.Id),
             RefreshToken = newRefreshToken,
             ExpiresIn = _options.AccessTokenExpirationMinutes * 60
         };

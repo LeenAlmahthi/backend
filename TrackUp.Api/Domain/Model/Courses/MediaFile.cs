@@ -13,4 +13,5 @@ public class MediaFile
     public DateTimeOffset CreatedAt { get; set; }
     public ApplicationUser? Uploader { get; set; }
     public ICollection<Course> Courses { get; set; } = new List<Course>();
+    public ICollection<ApplicationUser> AvatarUsers { get; set; } = new List<ApplicationUser>();
 }

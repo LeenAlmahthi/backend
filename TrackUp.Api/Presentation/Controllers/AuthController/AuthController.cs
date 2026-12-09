@@ -6,6 +6,8 @@ using TrackUp.Api_.Application.DTOS;
 using TrackUp.Api_.Application.validation.AuthValidation;
 using TrackUp.Api_.Infrastructure.IdentityAuth;
 using TrackUp.Api_.Domain.Model;
+using TrackUp.Api_.Application.Interfaces.Profile;
+using TrackUp.Api_.Infrastructure.Identity;
 
 namespace TrackUp.Api_.Presentation.Controllers.Auth
 {
@@ -20,13 +22,15 @@ namespace TrackUp.Api_.Presentation.Controllers.Auth
         private readonly IdentityAuth _IdentityAuth;
         private readonly EmailConfirmationService _EmailConfirmationService;
         private readonly UserManager<ApplicationUser> _userManager;
+        private readonly IProfileService _profileService;
         public AuthController(
             AuthValidateSignUpRequest _authValidateSignUpRequest,
             AuthValidateGoogleSignUpRequest authValidateGoogleSignUpRequest,
             EmailConfirmationService emailConfirmationService,
             SignUpResponse signUpResponse,
             IdentityAuth identityAuth,
-            UserManager<ApplicationUser> userManager)
+            UserManager<ApplicationUser> userManager,
+            IProfileService profileService)
         {
             _AuthValidateSignUpRequest = _authValidateSignUpRequest;
             _AuthValidateGoogleSignUpRequest = authValidateGoogleSignUpRequest;
@@ -34,6 +38,7 @@ namespace TrackUp.Api_.Presentation.Controllers.Auth
             _IdentityAuth = identityAuth;
             _EmailConfirmationService = emailConfirmationService;
             _userManager = userManager;
+            _profileService = profileService;
         }
 
         [HttpPost("Register")]
@@ -125,13 +130,7 @@ namespace TrackUp.Api_.Presentation.Controllers.Auth
             return AuthResultResponse(result);
         }
 
-        [Authorize]
-        [HttpGet("Me")]
-        public async Task<IActionResult> Me()
-        {
-            var user = await _userManager.GetUserAsync(User);
-            return user is null ? Unauthorized() : Ok(ToSessionUser(user));
-        }
+  
 
         [AllowAnonymous]
         [HttpPost("Session")]
