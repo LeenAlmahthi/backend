@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using TrackUp.Api_.Infrastructure.Presence;
 using TrackUp.Api_.Application.DTOS.Chat;
 using TrackUp.Api_.Application.Interfaces.Chat;
 using TrackUp.Api_.Domain.Model.Chat;
@@ -8,7 +9,7 @@ using TrackUp.Api_.Infrastructure.Data;
 
 namespace TrackUp.Api_.Infrastructure.Services.Chat;
 
-public sealed class ConversationService(TrackUpDataContext context) : IConversationService
+public sealed class ConversationService(TrackUpDataContext context, PresenceTracker presence) : IConversationService
 {
     public async Task<ConversationResponse> GetOrCreateConversationAsync(
         string currentUserId,
@@ -81,21 +82,31 @@ public sealed class ConversationService(TrackUpDataContext context) : IConversat
 
     public async Task<List<ConversationListItemResponse>> GetMyConversationsAsync(string currentUserId)
     {
-        return await context.Conversations
+        var rows = await context.Conversations
             .AsNoTracking()
             .Where(x => x.UserOneId == currentUserId || x.UserTwoId == currentUserId)
-            .OrderByDescending(x => x.Messages
+            .Join(context.Users, x => x.UserOneId == currentUserId ? x.UserTwoId : x.UserOneId,
+                peer => peer.Id, (thread, peer) => new { Thread = thread, Peer = peer })
+            .OrderByDescending(pair => pair.Thread.Messages
                 .Select(message => (DateTime?)message.SentAt)
-                .Max() ?? x.CreatedAt)
-            .Select(x => new ConversationListItemResponse
+                .Max() ?? pair.Thread.CreatedAt)
+            .ThenBy(pair => pair.Thread.Id)
+            .Select(pair => new ConversationListItemResponse
             {
-                Id = x.Id,
-                OtherUserId = x.UserOneId == currentUserId ? x.UserTwoId : x.UserOneId,
-                OtherUserName = x.UserOneId == currentUserId
-                    ? $"{x.UserTwo.FirstName} {x.UserTwo.LastName}".Trim()
-                    : $"{x.UserOne.FirstName} {x.UserOne.LastName}".Trim(),
-                CreatedAt = x.CreatedAt,
-                LastMessage = x.Messages
+                Id = pair.Thread.Id,
+                OtherUserId = pair.Peer.Id,
+                OtherUserAvatarUrl = pair.Peer.AccountStatus == "deleted" || pair.Peer.AvatarMedia == null
+                    ? null : "/media/" + pair.Peer.AvatarMedia.StorageKey,
+                OtherUserName = pair.Peer.AccountStatus == "deleted" ? "Deleted user"
+                    : (pair.Peer.FirstName + " " + pair.Peer.LastName).Trim(),
+                PeerState = pair.Peer.AccountStatus == "deleted" ? "deleted"
+                    : pair.Peer.AccountStatus != "active" || !pair.Peer.EmailConfirmed ? "suspended"
+                    : context.Connections.Any(c => c.UserLowId == pair.Thread.UserOneId
+                        && c.UserHighId == pair.Thread.UserTwoId && c.Status == ConnectionStatuses.Accepted)
+                        ? "connected" : "disconnected",
+                CreatedAt = pair.Thread.CreatedAt,
+                UnreadCount = pair.Thread.Messages.Count(m => m.SenderId != currentUserId && !m.IsRead),
+                LastMessage = pair.Thread.Messages
                     .OrderByDescending(message => message.SentAt)
                     .ThenByDescending(message => message.Id)
                     .Select(message => new LastMessageResponse
@@ -108,6 +119,10 @@ public sealed class ConversationService(TrackUpDataContext context) : IConversat
                     .FirstOrDefault()
             })
             .ToListAsync();
+
+        foreach (var row in rows)
+            row.IsOnline = row.PeerState == "connected" && presence.IsOnline(row.OtherUserId);
+        return rows;
     }
 
     private static (string LowId, string HighId) OrderPair(string firstId, string secondId) =>

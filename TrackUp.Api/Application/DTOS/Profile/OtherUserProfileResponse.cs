@@ -14,5 +14,8 @@ public sealed class OtherUserProfileResponse
     public string? ActiveRoadmapPosition { get; init; }
     public ProfileLinksResponse Links { get; init; } = new();
     public List<ProfileITFieldResponse> ITFields { get; init; } = [];
+    public List<PublicConnectionSummary> Connections { get; init; } = [];
     public int? ConnectionsCount { get; init; }
 }
+
+public sealed record PublicConnectionSummary(string Id, string Name, string? Position, string? AvatarUrl);

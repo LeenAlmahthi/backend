@@ -23,7 +23,7 @@ namespace TrackUp.Api_.Infrastructure.Hackathon
             if (request.ImageId.HasValue)
             {
                 var imageExists = await db.MediaFiles
-                    .AnyAsync(x => x.Id == request.ImageId.Value, cancellationToken);
+                    .AnyAsync(x => x.Id == request.ImageId.Value && x.Purpose == "hackathon", cancellationToken);
 
                 if (!imageExists)
                     throw new ValidationException("The selected image does not exist.");
@@ -62,6 +62,7 @@ namespace TrackUp.Api_.Infrastructure.Hackathon
         }
         public async Task<bool> RepublishHackathonAsync(Guid id, CancellationToken cancellationToken = default)
         {
+            await using var tx = await TeamRules.BeginAsync(db, cancellationToken);
             var hackathon = await db.Hackathons
                 .FirstOrDefaultAsync(h => h.Id == id, cancellationToken);
 
@@ -79,6 +80,7 @@ namespace TrackUp.Api_.Infrastructure.Hackathon
             hackathon.IsPublished = true;
 
             await db.SaveChangesAsync(cancellationToken);
+            await tx.CommitAsync(cancellationToken);
 
             return true;
         }
@@ -86,6 +88,7 @@ namespace TrackUp.Api_.Infrastructure.Hackathon
     Guid id,
     CancellationToken cancellationToken = default)
         {
+            await using var tx = await TeamRules.BeginAsync(db, cancellationToken);
             var hackathon = await db.Hackathons
                 .FirstOrDefaultAsync(h => h.Id == id, cancellationToken);
 
@@ -102,7 +105,11 @@ namespace TrackUp.Api_.Infrastructure.Hackathon
 
             hackathon.IsPublished = false;
 
+            hackathon.RegistrationStatus = "closed";
+            await db.TeamJoinRequests.Where(r => r.Team.HackthonId == id && r.Status == "Pending")
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, "Cancelled").SetProperty(r => r.RespondedAt, DateTime.UtcNow), cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
+            await tx.CommitAsync(cancellationToken);
 
             return true;
         }
@@ -111,6 +118,7 @@ namespace TrackUp.Api_.Infrastructure.Hackathon
     CancelHackathonDto request,
     CancellationToken cancellationToken = default)
         {
+            await using var tx = await TeamRules.BeginAsync(db, cancellationToken);
             var hackathon = await db.Hackathons
                 .FirstOrDefaultAsync(h => h.Id == id, cancellationToken);
 
@@ -130,7 +138,11 @@ namespace TrackUp.Api_.Infrastructure.Hackathon
             hackathon.CancellationReason = request.Reason.Trim();
             hackathon.CancelledAt = DateTime.UtcNow;
 
+            hackathon.RegistrationStatus = "closed";
+            await db.TeamJoinRequests.Where(r => r.Team.HackthonId == id && r.Status == "Pending")
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, "Cancelled").SetProperty(r => r.RespondedAt, DateTime.UtcNow), cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
+            await tx.CommitAsync(cancellationToken);
 
             return true;
         }
@@ -140,6 +152,7 @@ namespace TrackUp.Api_.Infrastructure.Hackathon
                       .AsNoTracking()
                       .Include(h => h.Translations)
                       .Include(h => h.ITFields)
+                      .Include(h => h.ImageMedia)
                       .Include(h => h.Teams)
                       .FirstOrDefaultAsync(h => h.Id == id, cancellationToken);
 
@@ -151,6 +164,7 @@ namespace TrackUp.Api_.Infrastructure.Hackathon
              .AsNoTracking()
              .Include(h => h.Translations)
              .Include(h => h.ITFields)
+             .Include(h => h.ImageMedia)
              .ToListAsync(cancellationToken);
 
             return hackathons.Select(Helper.MapToResponse).ToList();
@@ -158,11 +172,13 @@ namespace TrackUp.Api_.Infrastructure.Hackathon
         }
         public async Task<HackathonResponseDto?> UpdateHackathonAsync(Guid id, UpdateHackathonDto request, CancellationToken cancellationToken = default)
         {
+            await using var tx = await TeamRules.BeginAsync(db, cancellationToken);
             ValidationHackathonService.ValidateUpdateHackathonRequest(request);
 
             var hackathon = await db.Hackathons
                 .Include(h => h.Translations)
                 .Include(h => h.ITFields)
+                .Include(h => h.ImageMedia)
                 .FirstOrDefaultAsync(h => h.Id == id, cancellationToken);
 
             if (hackathon is null)
@@ -172,6 +188,9 @@ namespace TrackUp.Api_.Infrastructure.Hackathon
                 throw new ValidationException(
                     "Cancelled hackathons cannot be updated.");
 
+            if (request.TeamSize.HasValue && await db.Teams.AnyAsync(t => t.HackthonId == id &&
+                (t.TeamSize > request.TeamSize.Value || 1 + t.TeamMembers.Count(m => m.UserId != t.OwnerId) > request.TeamSize.Value), cancellationToken))
+                throw new ValidationException("The maximum cannot be below an existing team's size or capacity.");
             Helper.UpdateBasicProperties(hackathon, request);
 
             Helper.ValidateHackathonDates(hackathon);
@@ -184,6 +203,7 @@ namespace TrackUp.Api_.Infrastructure.Hackathon
             Helper.UpdateTranslations(hackathon, request.Translations);
 
             await db.SaveChangesAsync(cancellationToken);
+            await tx.CommitAsync(cancellationToken);
 
             return Helper.MapToResponse(hackathon);
         }

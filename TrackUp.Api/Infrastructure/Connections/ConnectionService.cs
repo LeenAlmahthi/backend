@@ -13,6 +13,7 @@ namespace TrackUp.Api_.Infrastructure.Connections;
 public sealed class ConnectionService(
     TrackUpDataContext context,
     IHubContext<ChatHub> chatHub,
+    TrackUp.Api_.Infrastructure.Presence.PresenceTracker presence,
     ILogger<ConnectionService> logger) : IConnectionService
 {
     public async Task<ConnectionResponse> SendRequestAsync(string currentUserId, string otherUserId)
@@ -79,7 +80,7 @@ public sealed class ConnectionService(
 
         await transaction.CommitAsync();
         var response = await MapResponseAsync(connection, currentUserId);
-        await NotifyOtherUserAsync(connection, currentUserId);
+        await NotifyParticipantsAsync(connection, currentUserId, response);
         return response;
     }
 
@@ -96,16 +97,24 @@ public sealed class ConnectionService(
             .Distinct()
             .ToList();
 
-        var names = await context.Users
+        var peers = await context.Users
             .Where(x => otherUserIds.Contains(x.Id))
-            .Select(x => new { x.Id, x.FirstName, x.LastName })
-            .ToDictionaryAsync(x => x.Id, x => $"{x.FirstName} {x.LastName}".Trim());
+            .Select(x => new
+            {
+                x.Id, Name = (x.FirstName + " " + x.LastName).Trim(),
+                AvatarUrl = x.AccountStatus == "deleted" || x.AvatarMedia == null
+                    ? null : "/media/" + x.AvatarMedia.StorageKey
+            })
+            .ToDictionaryAsync(x => x.Id);
 
         return connections.Select(x => new ConnectionResponse
         {
             Id = x.Id,
+            RequestCycleId = x.RequestCycleId,
+            IsOnline = x.Status == ConnectionStatuses.Accepted ? presence.IsOnline(GetOtherUserId(x, currentUserId)) : null,
             OtherUserId = GetOtherUserId(x, currentUserId),
-            OtherUserName = names.GetValueOrDefault(GetOtherUserId(x, currentUserId), "Unavailable user"),
+            OtherUserName = peers.GetValueOrDefault(GetOtherUserId(x, currentUserId))?.Name ?? "Unavailable user",
+            OtherUserAvatarUrl = peers.GetValueOrDefault(GetOtherUserId(x, currentUserId))?.AvatarUrl,
             Status = x.Status,
             IsIncoming = x.RequestedBy != currentUserId,
             RequestedAt = x.RequestedAt,
@@ -113,11 +122,12 @@ public sealed class ConnectionService(
         }).ToList();
     }
 
-    public async Task<ConnectionResponse> AcceptRequestAsync(string currentUserId, Guid connectionId)
+    public async Task<ConnectionResponse> AcceptRequestAsync(string currentUserId, Guid connectionId, Guid cycleId)
     {
         await using var transaction = await context.Database.BeginTransactionAsync();
         var connection = await GetConnectionForUpdateAsync(connectionId);
         EnsureRecipient(connection, currentUserId);
+        EnsureCycle(connection, cycleId);
 
         if (connection.Status == ConnectionStatuses.Accepted)
         {
@@ -135,17 +145,16 @@ public sealed class ConnectionService(
         await transaction.CommitAsync();
 
         var response = await MapResponseAsync(connection, currentUserId);
-        await NotifyUserAsync(
-            connection.RequestedBy,
-            await MapResponseAsync(connection, connection.RequestedBy));
+        await NotifyParticipantsAsync(connection, currentUserId, response);
         return response;
     }
 
-    public async Task<ConnectionResponse> RejectRequestAsync(string currentUserId, Guid connectionId)
+    public async Task<ConnectionResponse> RejectRequestAsync(string currentUserId, Guid connectionId, Guid cycleId)
     {
         await using var transaction = await context.Database.BeginTransactionAsync();
         var connection = await GetConnectionForUpdateAsync(connectionId);
         EnsureRecipient(connection, currentUserId);
+        EnsureCycle(connection, cycleId);
 
         if (connection.Status == ConnectionStatuses.Rejected)
         {
@@ -162,17 +171,22 @@ public sealed class ConnectionService(
         await transaction.CommitAsync();
 
         var response = await MapResponseAsync(connection, currentUserId);
-        await NotifyUserAsync(
-            connection.RequestedBy,
-            await MapResponseAsync(connection, connection.RequestedBy));
+        await NotifyParticipantsAsync(connection, currentUserId, response);
         return response;
     }
 
-    public async Task<ConnectionResponse> CancelOrDisconnectAsync(string currentUserId, Guid connectionId)
+    public async Task<ConnectionResponse> CancelOrDisconnectAsync(string currentUserId, Guid connectionId, Guid cycleId, string expectedStatus)
     {
         await using var transaction = await context.Database.BeginTransactionAsync();
         var connection = await GetConnectionForUpdateAsync(connectionId);
         EnsureParticipant(connection, currentUserId);
+        EnsureCycle(connection, cycleId);
+        var alreadyRemoved = (expectedStatus, connection.Status) is
+            (ConnectionStatuses.Pending, ConnectionStatuses.Cancelled) or
+            (ConnectionStatuses.Accepted, ConnectionStatuses.Disconnected);
+        if (expectedStatus is not (ConnectionStatuses.Pending or ConnectionStatuses.Accepted) ||
+            (connection.Status != expectedStatus && !alreadyRemoved))
+            throw new InvalidOperationException("This relationship changed. Refresh and try again.");
 
         if (connection.Status == ConnectionStatuses.Pending)
         {
@@ -200,7 +214,7 @@ public sealed class ConnectionService(
         await transaction.CommitAsync();
 
         var response = await MapResponseAsync(connection, currentUserId);
-        await NotifyOtherUserAsync(connection, currentUserId);
+        await NotifyParticipantsAsync(connection, currentUserId, response);
         return response;
     }
 
@@ -241,13 +255,21 @@ public sealed class ConnectionService(
         var otherUserId = GetOtherUserId(connection, currentUserId);
         var otherUser = await context.Users
             .Where(x => x.Id == otherUserId)
-            .Select(x => new { x.FirstName, x.LastName })
+            .Select(x => new
+            {
+                x.FirstName, x.LastName,
+                AvatarUrl = x.AccountStatus == "deleted" || x.AvatarMedia == null
+                    ? null : "/media/" + x.AvatarMedia.StorageKey
+            })
             .SingleOrDefaultAsync();
 
         return new ConnectionResponse
         {
             Id = connection.Id,
+            RequestCycleId = connection.RequestCycleId,
+            IsOnline = connection.Status == ConnectionStatuses.Accepted ? presence.IsOnline(otherUserId) : null,
             OtherUserId = otherUserId,
+            OtherUserAvatarUrl = otherUser?.AvatarUrl,
             OtherUserName = otherUser is null ? "Unavailable user" : $"{otherUser.FirstName} {otherUser.LastName}".Trim(),
             Status = connection.Status,
             IsIncoming = connection.RequestedBy != currentUserId,
@@ -256,23 +278,26 @@ public sealed class ConnectionService(
         };
     }
 
-    private async Task NotifyOtherUserAsync(Connection connection, string currentUserId)
-    {
-        var otherUserId = GetOtherUserId(connection, currentUserId);
-        var response = await MapResponseAsync(connection, otherUserId);
-        await NotifyUserAsync(otherUserId, response);
-    }
-
-    private async Task NotifyUserAsync(string userId, ConnectionResponse response)
+    private async Task NotifyParticipantsAsync(Connection c, string userId, ConnectionResponse actorResponse)
     {
         try
         {
-            await chatHub.Clients.User(userId).SendAsync("ConnectionUpdated", response);
+            var peerId = GetOtherUserId(c, userId);
+            var peerResponse = await MapResponseAsync(c, peerId);
+            await Task.WhenAll(
+                chatHub.Clients.User(userId).SendAsync("ConnectionUpdated", actorResponse),
+                chatHub.Clients.User(peerId).SendAsync("ConnectionUpdated", peerResponse));
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Failed to send real-time connection update to user {UserId}.", userId);
+            logger.LogError(ex, "Failed to deliver connection update for {ConnectionId}.", c.Id);
         }
+    }
+
+    private static void EnsureCycle(Connection c, Guid cycleId)
+    {
+        if (cycleId == Guid.Empty || cycleId != c.RequestCycleId)
+            throw new InvalidOperationException("This request has changed. Refresh and try again.");
     }
 
     private static void EnsureParticipant(Connection connection, string userId)

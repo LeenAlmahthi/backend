@@ -14,7 +14,7 @@ public class TeamJoinRequestService(TrackUpDataContext db) : ITeamJoinRequestSer
         var ct = cancellationToken;
         await using var tx = await TeamRules.BeginAsync(db, ct);
         var team = await db.Teams.FirstOrDefaultAsync(t => t.Id == teamId, ct);
-        if (team is null) throw new ValidationException("Team not found.");
+        if (team is null || !await db.Users.AnyAsync(u => u.Id == team.OwnerId && u.AccountStatus == "active", ct)) throw new ValidationException("Team not found.");
         await TeamRules.RequireEventAsync(db, team.HackthonId, ct);
         if (await TeamRules.CountMembersAsync(db, team, ct) >= team.TeamSize) throw new ValidationException("This team is full.");
         if (!await db.TeamITFields.AnyAsync(s => s.TeamId == teamId && s.ITFieldId == request.ITFieldId && s.ITField.IsActive, ct))

@@ -29,99 +29,32 @@ namespace TrackUp.Api_.Infrastructure.IdentityAuth
         private readonly EmailConfirmationService _emailConfirmationService = emailConfirmationService;
         private readonly IGoogleIdTokenVerifier _googleIdTokenVerifier = googleIdTokenVerifier;
         private readonly ITokenService _tokenService = tokenService;
-        public async Task<IdentityResult> RegisterUserAsync(SignUpRequest User)
+
+        public async Task<IdentityResult> RegisterUserAsync(SignUpRequest request)
         {
-            var applicationudUser = new ApplicationUser
+            var user = new ApplicationUser
             {
-                UserName = User.Email,
-                Email = User.Email,
-                FirstName = User.FirstName,
-                LastName = User.LastName
+                UserName = request.Email,
+                Email = request.Email,
+                FirstName = request.FirstName,
+                LastName = request.LastName
             };
-            IdentityResult re = await _userManager.CreateAsync(applicationudUser, User.Password);
-            return re;
+
+            var createResult = await _userManager.CreateAsync(user, request.Password);
+
+            if (!createResult.Succeeded)
+                return createResult;
+
+            var roleResult = await _userManager.AddToRoleAsync(user, "User");
+
+            if (!roleResult.Succeeded)
+            {
+                await _userManager.DeleteAsync(user);
+                return roleResult;
+            }
+
+            return IdentityResult.Success;
         }
-        //public async Task<GoogleSignUpResult> RegisterGoogleUserAsync(GoogleSignUpRequest request)
-        //{
-        //var verification = await _googleIdTokenVerifier.VerifyAsync(request.IdToken);
-        //if (verification.Status != GoogleIdTokenVerificationStatus.Valid || verification.Claims is null)
-        //return GoogleSignUpResult.From(MapVerificationStatus(verification.Status));
-        //var payload = verification.Claims;
-        //if (!payload.EmailVerified)
-        //return GoogleSignUpResult.From(GoogleSignUpStatus.UnverifiedGoogleEmail);
-        //if (!string.IsNullOrWhiteSpace(request.Nonce) && payload.Nonce != request.Nonce)
-        //return GoogleSignUpResult.From(GoogleSignUpStatus.InvalidToken);
-
-        //var existingGoogleUser = await _userManager.FindByLoginAsync(GoogleLoginProvider, payload.Subject);
-
-        //if (existingGoogleUser is null)
-        //return GoogleSignUpResult.From(GoogleSignUpStatus.AlreadyRegistered);
-
-        //var existingEmailUser = await _userManager.FindByEmailAsync(payload.Email);
-
-        //if (existingEmailUser is null || !existingEmailUser.EmailConfirmed)
-        //return GoogleSignUpResult.From(GoogleSignUpStatus.EmailVerificationRequired);
-
-        //try
-        //{
-        //var linkResult = await _userManager.AddLoginAsync(
-        //existingEmailUser,
-        //new UserLoginInfo(GoogleLoginProvider, payload.Subject, GoogleLoginProvider));
-        //if (linkResult is null )
-        //return GoogleSignUpResult.From(GoogleSignUpStatus.ConfigurationError);
-        ////return linkResult.Succeeded
-        ////? GoogleSignUpResult.From(GoogleSignUpStatus.LinkedToExistingAccount)
-        ////: GoogleSignUpResult.From(GoogleSignUpStatus.PersistenceFailed);
-        //}
-        //catch
-        //{
-        //return GoogleSignUpResult.From(GoogleSignUpStatus.PersistenceFailed);
-        //}
-
-        //var firstName = string.IsNullOrWhiteSpace(payload.GivenName)
-        //? request.FirstName?.Trim()
-        //: payload.GivenName.Trim();
-        //var lastName = string.IsNullOrWhiteSpace(payload.FamilyName)
-        //? request.LastName?.Trim()
-        //: payload.FamilyName.Trim();
-
-        //if (string.IsNullOrWhiteSpace(firstName) || string.IsNullOrWhiteSpace(lastName))
-        //return GoogleSignUpResult.From(GoogleSignUpStatus.MissingName);
-
-        //var user = new ApplicationUser
-        //{
-        //UserName = payload.Email,
-        //Email = payload.Email,
-        //EmailConfirmed = true,
-        //FirstName = firstName,
-        //LastName = lastName
-        //};
-
-        //var createResult = await _userManager.CreateAsync(user);
-
-        //if (!createResult.Succeeded)
-        //return GoogleSignUpResult.From(GoogleSignUpStatus.PersistenceFailed);
-
-        //IdentityResult loginResult;
-        //try
-        //{
-        //loginResult = await _userManager.AddLoginAsync(
-        //user,
-        //new UserLoginInfo(GoogleLoginProvider, payload.Subject, GoogleLoginProvider));
-        //}
-        //catch
-        //{
-        //await _userManager.DeleteAsync(user);
-        //return GoogleSignUpResult.From(GoogleSignUpStatus.PersistenceFailed);
-        //}
-
-        //if (!loginResult.Succeeded)
-        //{
-        //await _userManager.DeleteAsync(user);
-        //return GoogleSignUpResult.From(GoogleSignUpStatus.PersistenceFailed);
-        //}
-        //return GoogleSignUpResult.From(GoogleSignUpStatus.Created);
-        //}
 
         public async Task<GoogleSignUpResult> RegisterGoogleUserAsync(
             GoogleSignUpRequest request)
@@ -212,6 +145,14 @@ namespace TrackUp.Api_.Infrastructure.IdentityAuth
             if (!createResult.Succeeded)
                 return GoogleSignUpResult.From(
                     GoogleSignUpStatus.PersistenceFailed);
+            var roleResult = await _userManager.AddToRoleAsync(user, "User");
+            if (!roleResult.Succeeded)
+            {
+                await _userManager.DeleteAsync(user);
+
+                return GoogleSignUpResult.From(
+                    GoogleSignUpStatus.PersistenceFailed);
+            }
 
             var loginResult = await _userManager.AddLoginAsync(
                 user,

@@ -9,6 +9,7 @@ public class Hackathons
     public string RegistrationStatus { get; set; } = string.Empty;
 
     public Guid? ImageId { get; set; }
+    public MediaFile? ImageMedia { get; set; }
 
     public string Status { get; set; } = "published";
     public string DeliveryMethod { get; set; } = string.Empty;

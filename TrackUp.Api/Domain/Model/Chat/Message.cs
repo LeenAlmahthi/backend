@@ -4,6 +4,7 @@ public class Message
 {
     public Guid Id { get; set; }
     public Guid ClientMessageId { get; set; }
+    public bool IsRead { get; set; }
     public string Content { get; set; } = null!;
     public DateTime SentAt { get; set; } = DateTime.UtcNow;
 

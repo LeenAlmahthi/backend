@@ -5,6 +5,8 @@ using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Resend;
 using System.IdentityModel.Tokens.Jwt;
+using TrackUp.Api_.Application.Interfaces.Admin;
+using TrackUp.Api_.Infrastructure.Admin;
 using System.Security.Claims;
 using System.Text;
 using TrackUp.Api_.Application.DTOS;
@@ -30,9 +32,12 @@ using TrackUp.Api_.Infrastructure.Profile;
 using TrackUp.Api_.Infrastructure.Services.Chat;
 using TrackUp.Api_.Presentation.Hubs;
 
+using Microsoft.AspNetCore.DataProtection;
+using TrackUp.Api_.Deployment;
+
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
+var deployment = builder.Environment.IsEnvironment("Deployment");
 
 builder.Services.AddControllers();
 
@@ -40,6 +45,11 @@ builder.Services.AddCors(options =>
 {
     options.AddPolicy("Frontend", policy =>
     {
+        if (deployment)
+        {
+            policy.WithOrigins(builder.Configuration["Frontend:BaseUrl"]!).AllowAnyHeader().AllowAnyMethod().AllowCredentials();
+            return;
+        }
         policy.WithOrigins(
                    "http://localhost:5173",
                 "https://trackup.tech",
@@ -58,7 +68,7 @@ builder.Services.AddSwaggerGen();
 // Connect EF Core to PostgreSQL
 builder.Services.AddDbContext<TrackUpDataContext>(options =>
     options.UseNpgsql(
-        builder.Configuration.GetConnectionString("DefaultConnection")
+        deployment ? DatabaseBootstrap.ConnectionString(builder.Configuration) : builder.Configuration.GetConnectionString("DefaultConnection")
     ));
 if (args.Length > 0)
 {
@@ -81,15 +91,27 @@ var resendApiKey = builder.Configuration["Resend:ApiKey"];
 //Reads your settings
 //It retrieves the API key and sender information from configuration sources such as User Secrets.
 
-if (string.IsNullOrWhiteSpace(resendApiKey))
+if (deployment)
+{
+    if (builder.Configuration["Deployment:EmailMode"] is not ("pickup" or "resend"))
+        throw new InvalidOperationException("Set EMAIL_MODE to pickup or resend.");
+    if (builder.Configuration["Deployment:EmailMode"] == "resend" && string.IsNullOrWhiteSpace(builder.Configuration["Resend:FromEmail"]))
+        throw new InvalidOperationException("Set RESEND_FROM_EMAIL to an authorized sender.");
+    if (Encoding.UTF8.GetByteCount(builder.Configuration["Jwt:SecretKey"] ?? "") < 32)
+        throw new InvalidOperationException("Set JWT_SECRET to at least 32 random bytes.");
+    builder.Services.AddDataProtection().SetApplicationName(builder.Configuration["Deployment:KeyScope"] ?? "TrackUp-Local")
+        .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(builder.Environment.ContentRootPath, "identity-keys")));
+}
+var pickup = deployment && builder.Configuration["Deployment:EmailMode"] == "pickup";
+if (!pickup && string.IsNullOrWhiteSpace(resendApiKey))
 {
     throw new InvalidOperationException(
         "Resend API key is missing from configuration.");
 }
 
-builder.Services.AddResend(options =>
+if (!pickup) builder.Services.AddResend(options =>
 {
-    options.ApiToken = resendApiKey;
+    options.ApiToken = resendApiKey!;
 });
 
 builder.Services.Configure<GoogleAuthOptions>(
@@ -102,6 +124,7 @@ builder.Services.AddScoped<SignUpResponse>();
 builder.Services.AddScoped<IGoogleIdTokenVerifier, GoogleIdTokenVerifier>();
 builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<IdentityAuth>();
+builder.Services.AddScoped<IAdminUserService, AdminUserService>();
 builder.Services.AddScoped<ITeamsService, TeamsService>();
 builder.Services.AddScoped<EmailConfirmationService>();
 builder.Services.AddScoped<ApiKeyFilter>();
@@ -161,7 +184,8 @@ builder.Services.AddAuthentication(options =>
         IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtOptions.SecretKey)),
         ValidateLifetime = true,
         ClockSkew = TimeSpan.Zero,
-        NameClaimType = ClaimTypes.NameIdentifier
+        NameClaimType = ClaimTypes.NameIdentifier,
+        RoleClaimType = ClaimTypes.Role
     };
     options.Events = new JwtBearerEvents
     {
@@ -198,6 +222,18 @@ builder.Services.AddAuthentication(options =>
                 return;
             }
 
+            var roles = await userManager.GetRolesAsync(user);
+            var identity = context.Principal?.Identity as ClaimsIdentity;
+            if (identity is null)
+            {
+                context.Fail("Invalid user identity.");
+                return;
+            }
+
+            foreach (var role in roles)
+            {
+                identity.AddClaim(new Claim(ClaimTypes.Role, role));
+            }
             // The access token is tied to the same device session as its refresh token.
             // Revoking or expiring that session invalidates subsequent API and Hub handshakes.
             var sessionIdValue = context.Principal?.FindFirst("sid")?.Value;
@@ -241,9 +277,35 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
-app.UseHttpsRedirection();
+if (deployment)
+{
+    var origin = new Uri(builder.Configuration["Frontend:BaseUrl"]!);
+    if (origin.Scheme != "https" || !origin.IsLoopback)
+        throw new InvalidOperationException("Deployment requires an HTTPS loopback frontend origin.");
+    // Only Nginx is published. Use the configured TLS origin for generated media URLs.
+    app.Use(async (context, next) =>
+    {
+        context.Request.Scheme = origin.Scheme;
+        context.Request.Host = HostString.FromUriComponent(origin);
+        await next();
+    });
+    await DatabaseBootstrap.InitializeAsync(app.Services, Path.Combine(app.Environment.ContentRootPath, "bootstrap-data"));
+    app.MapGet("/healthz", async (TrackUpDataContext db) =>
+        await db.Database.CanConnectAsync() ? Results.Ok() : Results.StatusCode(503));
+}
+else
+{
+    app.UseHttpsRedirection();
+}
 
-app.UseStaticFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = context =>
+    {
+        if (context.Context.Request.Path.StartsWithSegments("/media"))
+            context.Context.Response.Headers["Cache-Control"] = "public,max-age=604800,immutable";
+    }
+});
 
 app.UseCors("Frontend");
 
@@ -252,7 +314,7 @@ app.UseAuthorization();
 
 
 app.MapControllers();
-app.MapHub<ChatHub>("/hubs/chat");
+app.MapHub<ChatHub>("/hubs/chat", options => options.CloseOnAuthenticationExpiration = true);
 
 app.Run();
 return 0;

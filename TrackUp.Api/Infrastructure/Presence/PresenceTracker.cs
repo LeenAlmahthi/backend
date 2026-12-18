@@ -1,43 +1,36 @@
-﻿using System.Collections.Concurrent;
-namespace TrackUp.Api_.Infrastructure.Presence
+namespace TrackUp.Api_.Infrastructure.Presence;
+
+public sealed class PresenceTracker
 {
-    public class PresenceTracker
+    private readonly object gate = new();
+    private readonly Dictionary<string, HashSet<string>> sessions = new();
+
+    public bool IsOnline(string userId)
     {
-        private readonly ConcurrentDictionary<string, HashSet<string>> _connections = new();
+        lock (gate) return sessions.ContainsKey(userId);
+    }
 
-     public bool AddConnection(string userId, string connectionId)
+    public bool AddConnection(string userId, string connectionId)
+    {
+        lock (gate)
         {
-            var connections = _connections.GetOrAdd(
-                userId,
-                _ => new HashSet<string>()
-            );
-
-            lock (connections)
+            if (sessions.TryGetValue(userId, out var active))
             {
-                var wasOffline = connections.Count == 0;
-
-                connections.Add(connectionId);
-
-                return wasOffline;
+                active.Add(connectionId);
+                return false;
             }
+            sessions.Add(userId, new HashSet<string> { connectionId });
+            return true;
         }
-        public bool RemoveConnection(string userId, string connectionId)
+    }
+
+    public bool RemoveConnection(string userId, string connectionId)
+    {
+        lock (gate)
         {
-            if (!_connections.TryGetValue(userId, out var connections))
-                return false;
-
-            lock (connections)
-            {
-                connections.Remove(connectionId);
-
-                if (connections.Count == 0)
-                {
-                    _connections.TryRemove(userId, out _);
-                    return true;
-                }
-
-                return false;
-            }
+            if (!sessions.TryGetValue(userId, out var active) ||
+                !active.Remove(connectionId) || active.Count != 0) return false;
+            return sessions.Remove(userId);
         }
     }
 }

@@ -20,7 +20,8 @@ public sealed class ITFieldsController(IITFieldService courses)
         return Ok(fields);
     }
 
-    //[Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Admin")]
+    [ServiceFilter(typeof(TrackUp.Api_.Infrastructure.Identity.AdminRoleFilter))]
     [HttpPost]
     public async Task<IActionResult> Create(
         ITFieldDto request,

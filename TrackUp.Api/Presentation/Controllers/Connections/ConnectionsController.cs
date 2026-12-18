@@ -49,16 +49,16 @@ public sealed class ConnectionsController(IConnectionService connectionService) 
     }
 
     [HttpPatch("{connectionId:guid}/accept")]
-    public Task<IActionResult> Accept(Guid connectionId) => RespondAsync(
-        () => connectionService.AcceptRequestAsync(GetCurrentUserId(), connectionId));
+    public Task<IActionResult> Accept(Guid connectionId, [FromQuery] Guid cycleId) => RespondAsync(
+        () => connectionService.AcceptRequestAsync(GetCurrentUserId(), connectionId, cycleId));
 
     [HttpPatch("{connectionId:guid}/reject")]
-    public Task<IActionResult> Reject(Guid connectionId) => RespondAsync(
-        () => connectionService.RejectRequestAsync(GetCurrentUserId(), connectionId));
+    public Task<IActionResult> Reject(Guid connectionId, [FromQuery] Guid cycleId) => RespondAsync(
+        () => connectionService.RejectRequestAsync(GetCurrentUserId(), connectionId, cycleId));
 
     [HttpDelete("{connectionId:guid}")]
-    public Task<IActionResult> CancelOrDisconnect(Guid connectionId) => RespondAsync(
-        () => connectionService.CancelOrDisconnectAsync(GetCurrentUserId(), connectionId));
+    public Task<IActionResult> CancelOrDisconnect(Guid connectionId, [FromQuery] Guid cycleId, [FromQuery] string expectedStatus) => RespondAsync(
+        () => connectionService.CancelOrDisconnectAsync(GetCurrentUserId(), connectionId, cycleId, expectedStatus));
 
     private string GetCurrentUserId() =>
         User.FindFirstValue(ClaimTypes.NameIdentifier)

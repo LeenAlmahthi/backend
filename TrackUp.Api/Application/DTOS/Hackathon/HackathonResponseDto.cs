@@ -8,6 +8,8 @@
         public string RegistrationStatus { get; set; } = string.Empty;
 
         public Guid? ImageId { get; set; }
+        public string? LogoUrl { get; set; }
+        public string? ImageUrl { get; set; }
 
         public string Status { get; set; } = string.Empty;
         public bool IsPublished { get; set; }

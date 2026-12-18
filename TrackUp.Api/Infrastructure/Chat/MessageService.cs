@@ -48,6 +48,7 @@ public sealed class MessageService(
 
         Message message;
         string recipientId;
+        string senderName;
 
         await using (var transaction = await context.Database.BeginTransactionAsync())
         {
@@ -90,12 +91,14 @@ public sealed class MessageService(
 
             var eligibleUsers = await context.Users
                 .Where(x => x.Id == senderId || x.Id == recipientId)
-                .Select(x => new { x.Id, x.AccountStatus, x.EmailConfirmed })
+                .Select(x => new { x.Id, x.AccountStatus, x.EmailConfirmed, x.FirstName, x.LastName })
                 .ToListAsync();
 
             if (eligibleUsers.Count != 2 || eligibleUsers.Any(x => x.AccountStatus != "active" || !x.EmailConfirmed))
                 throw new InvalidOperationException("Both users must have active, verified accounts to exchange messages.");
 
+            var sender = eligibleUsers.Single(x => x.Id == senderId);
+            senderName = $"{sender.FirstName} {sender.LastName}".Trim();
             message = new Message
             {
                 Id = Guid.NewGuid(),
@@ -111,7 +114,11 @@ public sealed class MessageService(
             await transaction.CommitAsync();
         }
 
-        var response = await BuildResponseAsync(message.Id);
+        var response = new MessageResponse
+        {
+            Id = message.Id, ConversationId = conversationId, ClientMessageId = clientMessageId,
+            Content = content, SenderId = senderId, SenderName = senderName, SentAt = message.SentAt
+        };
 
         // Notify all active SignalR connections belonging to both participants.
         // The REST response and this event can both reach the sender; the client
@@ -127,6 +134,25 @@ public sealed class MessageService(
         }
 
         return response;
+    }
+
+    public async Task MarkReadAsync(Guid conversationId, string viewer, Guid throughId)
+    {
+        // Acknowledge incoming messages only through the last displayed message.
+        var changed = await context.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE "Messages" AS m SET "IsRead" = TRUE
+            FROM "Conversations" AS c, "Messages" AS anchor
+            WHERE c."Id" = {conversationId} AND m."ConversationId" = c."Id"
+              AND (c."UserOneId" = {viewer} OR c."UserTwoId" = {viewer})
+              AND anchor."Id" = {throughId} AND anchor."ConversationId" = c."Id"
+              AND m."SenderId" <> {viewer} AND NOT m."IsRead"
+              AND (m."SentAt", m."Id") <= (anchor."SentAt", anchor."Id")
+            """);
+        if (changed > 0)
+        {
+            try { await chatHub.Clients.User(viewer).SendAsync("InboxReadChanged"); }
+            catch (Exception ex) { logger.LogWarning(ex, "Could not broadcast the inbox update."); }
+        }
     }
 
     public async Task<List<MessageResponse>> GetConversationMessagesAsync(

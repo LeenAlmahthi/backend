@@ -22,6 +22,7 @@ public class SavedHackathonService(
             s.UserId == userId))
         .Include(h => h.Translations)
         .Include(h => h.ITFields)
+        .Include(h => h.ImageMedia)
         .OrderByDescending(h => db.SavedHackathons
             .Where(s => s.HackathonId == h.Id && s.UserId == userId)
             .Select(s => s.SavedAt)
@@ -39,6 +40,12 @@ public class SavedHackathonService(
             RegistrationDeadline = h.RegistrationDeadline,
             RegistrationStatus = h.RegistrationStatus,
             ImageId = h.ImageId,
+            LogoUrl = h.ImageMedia is null
+                ? null
+                : $"/media/{h.ImageMedia.StorageKey}",
+            ImageUrl = h.ImageMedia is null
+                ? null
+                : $"/media/{h.ImageMedia.StorageKey}",
             DeliveryMethod = h.DeliveryMethod,
             Giveaway = h.Giveaway,
             RegistrationUrl = h.RegistrationUrl,

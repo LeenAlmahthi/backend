@@ -13,10 +13,11 @@ public sealed class CourseAnswersController(IAnswerService courses) : Controller
 {
     [Authorize]
     [ServiceFilter(typeof(ActiveVerifiedUserFilter))]
-    [HttpPost("{Id:guid}")]
+    [HttpPost("{questionId:guid}")]
     public async Task<IActionResult> Create(
+        [FromRoute]
         Guid questionId,
-        CourseAnswerWriteDto request,
+        [FromBody] CourseAnswerWriteDto request,
         CancellationToken cancellationToken)
     {
         try
@@ -35,13 +36,17 @@ public sealed class CourseAnswersController(IAnswerService courses) : Controller
         {
             return Forbid();
         }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(new { error = exception.Message });
+        }
     }
     [Authorize]
     [ServiceFilter(typeof(ActiveVerifiedUserFilter))]
     [HttpPut("{id:guid}")]
     public async Task<IActionResult> Edit(
         Guid id,
-        CourseAnswerWriteDto request,
+        [FromBody] CourseAnswerWriteDto request,
         CancellationToken cancellationToken)
     {
         try
@@ -62,6 +67,10 @@ public sealed class CourseAnswersController(IAnswerService courses) : Controller
         catch (UnauthorizedAccessException)
         {
             return Forbid();
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(new { error = exception.Message });
         }
     }
 

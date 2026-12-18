@@ -23,8 +23,12 @@ namespace TrackUp.Api_.Infrastructure.Hackathon
                     .FirstOrDefault(t => t.LanguageCode == languageCode);
 
                 if (translation is null)
-                    throw new ValidationException(
-                        $"Translation '{languageCode}' does not exist.");
+                {
+                    if (string.IsNullOrWhiteSpace(item.Title) || string.IsNullOrWhiteSpace(item.Description) || string.IsNullOrWhiteSpace(item.Organizer))
+                        throw new ValidationException("A new translation needs a title, description and organizer.");
+                    translation = new TrackUp.Api_.Domain.Model.Hackathon.HackathonTranslation { LanguageCode = languageCode };
+                    hackathon.Translations.Add(translation);
+                }
 
                 if (item.Title is not null)
                     translation.Title = item.Title.Trim();
@@ -71,13 +75,16 @@ namespace TrackUp.Api_.Infrastructure.Hackathon
             if (!imageId.HasValue)
                 return;
 
-            var imageExists = await db.MediaFiles
-                .AnyAsync(x => x.Id == imageId.Value, cancellationToken);
+            var image = await db.MediaFiles
+                .SingleOrDefaultAsync(
+                    x => x.Id == imageId.Value && x.Purpose == "hackathon",
+                    cancellationToken);
 
-            if (!imageExists)
+            if (image is null)
                 throw new ValidationException("Image not found.");
 
             hackathon.ImageId = imageId;
+            hackathon.ImageMedia = image;
         }
         public void UpdateBasicProperties(
             Hackathons hackathon,
@@ -129,6 +136,12 @@ namespace TrackUp.Api_.Infrastructure.Hackathon
                 RegistrationStatus = hackathon.RegistrationStatus,
 
                 ImageId = hackathon.ImageId,
+                LogoUrl = hackathon.ImageMedia is null
+                    ? null
+                    : $"/media/{hackathon.ImageMedia.StorageKey}",
+                ImageUrl = hackathon.ImageMedia is null
+                    ? null
+                    : $"/media/{hackathon.ImageMedia.StorageKey}",
 
                 Status = hackathon.Status,
                 IsPublished = hackathon.IsPublished,

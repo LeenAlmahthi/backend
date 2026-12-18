@@ -47,6 +47,18 @@ internal static class CourseServiceHelpers
         return text.Trim();
     }
 
+    public static string CleanContribution(string? text, string name)
+    {
+        var value = text?.Trim();
+        if (string.IsNullOrEmpty(value) || value.Length > 2000)
+        {
+            throw new ArgumentException(
+                $"{name} must contain between 1 and 2000 characters.");
+        }
+
+        return value;
+    }
+
     public static string AuthorName(ApplicationUser user)
     {
         return user.AccountStatus == "deleted"
@@ -244,6 +256,12 @@ internal static class CourseServiceHelpers
             Location = translation?.Location ?? course.Location,
             DurationText = translation?.DurationText ?? course.DurationText,
             Prerequisites = translation?.Prerequisites ?? course.Prerequisites,
+            LogoUrl = course.ImageMedia is null
+                ? null
+                : $"/media/{course.ImageMedia.StorageKey}",
+            ImageUrl = course.ImageMedia is null
+                ? null
+                : $"/media/{course.ImageMedia.StorageKey}",
 
             IsPublished = course.IsPublished,
             CreatedAt = course.CreatedAt

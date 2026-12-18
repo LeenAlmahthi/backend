@@ -50,7 +50,7 @@ public sealed class CourseCatalogController(ICourseCatalogService courses, IQues
     [Authorize]
     [ServiceFilter(typeof(ActiveVerifiedUserFilter))]
     [HttpPost("{id:guid}/questions")]
-    public async Task<IActionResult> CreateQuestion(Guid id, CourseQuestionWriteDto request, CancellationToken cancellationToken)
+    public async Task<IActionResult> CreateQuestion(Guid id, [FromBody] CourseQuestionWriteDto request, CancellationToken cancellationToken)
     {
         try
         {
@@ -58,6 +58,7 @@ public sealed class CourseCatalogController(ICourseCatalogService courses, IQues
             return newId is null ? NotFound() : Created($"/api/courses/{id}/questions", new { id = newId });
         }
         catch (UnauthorizedAccessException) { return Forbid(); }
+        catch (ArgumentException ex) { return BadRequest(new { error = ex.Message }); }
     }
 
     private string CurrentUserId() => User.FindFirstValue(ClaimTypes.NameIdentifier)

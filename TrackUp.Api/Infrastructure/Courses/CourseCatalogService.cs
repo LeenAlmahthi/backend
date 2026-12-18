@@ -31,6 +31,7 @@ public sealed class CourseCatalogService(
             .AsNoTracking()
             .Include(course => course.ITField)
             .Include(course => course.Translations)
+            .Include(course => course.ImageMedia)
             .AsQueryable();
 
         if (!includeUnpublished)
@@ -142,6 +143,7 @@ public sealed class CourseCatalogService(
             .AsNoTracking()
             .Include(course => course.ITField)
             .Include(course => course.Translations)
+            .Include(course => course.ImageMedia)
             .FirstOrDefaultAsync(
                 course => course.Id == id &&
                          (includeUnpublished || course.IsPublished),
@@ -207,6 +209,8 @@ public sealed class CourseCatalogService(
                 .ThenInclude(course => course.ITField)
             .Include(savedCourse => savedCourse.Course)
                 .ThenInclude(course => course.Translations)
+            .Include(savedCourse => savedCourse.Course)
+                .ThenInclude(course => course.ImageMedia)
             .OrderByDescending(savedCourse => savedCourse.SavedAt)
             .ToListAsync(cancellationToken);
 

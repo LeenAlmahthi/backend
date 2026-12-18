@@ -45,7 +45,6 @@ public sealed class QuestionService(
                 CourseId = question.CourseId,
                 UserId = question.UserId,
                 AuthorName = CourseServiceHelpers.AuthorName(question.User),
-                Title = question.Title,
                 Body = question.Body,
                 CreatedAt = question.CreatedAt,
                 UpdatedAt = question.UpdatedAt,
@@ -93,8 +92,7 @@ public sealed class QuestionService(
             Id = Guid.NewGuid(),
             CourseId = courseId,
             UserId = userId,
-            Title = CourseServiceHelpers.Clean(request.Title),
-            Body = CourseServiceHelpers.Clean(request.Body),
+            Body = CourseServiceHelpers.CleanContribution(request.Body, "Question"),
             CreatedAt = now,
             UpdatedAt = now
         };
@@ -131,8 +129,7 @@ public sealed class QuestionService(
             return false;
         }
 
-        question.Title = CourseServiceHelpers.Clean(request.Title);
-        question.Body = CourseServiceHelpers.Clean(request.Body);
+        question.Body = CourseServiceHelpers.CleanContribution(request.Body, "Question");
         question.UpdatedAt = DateTimeOffset.UtcNow;
 
         await db.SaveChangesAsync(cancellationToken);

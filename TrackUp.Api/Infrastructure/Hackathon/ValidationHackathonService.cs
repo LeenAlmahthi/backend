@@ -103,15 +103,15 @@ namespace TrackUp.Api_.Infrastructure.Hackathon
             }
 
             if (languageCodes.Distinct().Count() != languageCodes.Count)
-                throw new ValidationException("Duplicate translation languages are not allowed.");
+                throw new ValidationException("Translations must use distinct supported languages.");
         }
 
         public static void ValidateTranslations(
             List<CreateHackathonTranslationDto> translations)
         {
-            if (translations == null || translations.Count != 3)
+            if (translations == null || translations.Count == 0)
                 throw new ValidationException(
-                    "Exactly three translations are required: English, Arabic, and French.");
+                    "An English translation is required.");
 
             if (translations.Any(t => t == null))
                 throw new ValidationException(
@@ -136,9 +136,9 @@ namespace TrackUp.Api_.Infrastructure.Hackathon
                     "Only English (en), Arabic (ar), and French (fr) are allowed.");
             }
 
-            if (languageCodes.Distinct().Count() != 3)
+            if (!languageCodes.Contains("en") || languageCodes.Distinct().Count() != languageCodes.Count)
                 throw new ValidationException(
-                    "Duplicate translation languages are not allowed.");
+                    "Translations must use distinct supported languages.");
 
             foreach (var translation in translations)
             {

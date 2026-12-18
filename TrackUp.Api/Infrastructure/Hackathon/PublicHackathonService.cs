@@ -32,7 +32,13 @@ public class PublicHackathonService(
                     .Select(t => t.Title).FirstOrDefault() ??
                     h.Translations.Where(t => t.LanguageCode == "en")
                     .Select(t => t.Title).FirstOrDefault() ?? string.Empty,
-                RegistrationDeadline = h.RegistrationDeadline
+                RegistrationDeadline = h.RegistrationDeadline,
+                LogoUrl = h.ImageMedia == null
+                    ? null
+                    : "/media/" + h.ImageMedia.StorageKey,
+                ImageUrl = h.ImageMedia == null
+                    ? null
+                    : "/media/" + h.ImageMedia.StorageKey
             }).ToListAsync(cancellationToken);
         return new HackathonSummaryDto { OpenCount = count, Deadlines = deadlines };
     }
@@ -49,6 +55,7 @@ public class PublicHackathonService(
             .AsNoTracking()
             .Include(h => h.Translations)
             .Include(h => h.ITFields)
+            .Include(h => h.ImageMedia)
             .Where(h => h.IsPublished && !h.IsCancelled);
 
         // Search
@@ -162,11 +169,11 @@ public class PublicHackathonService(
             .AsNoTracking()
             .Include(h => h.Translations)
             .Include(h => h.ITFields)
+            .Include(h => h.ImageMedia)
             .Include(h => h.Teams)
             .FirstOrDefaultAsync(
                 h => h.Id == id &&
-                     h.IsPublished &&
-                     !h.IsCancelled,
+                     (h.IsPublished || h.IsCancelled),
                 cancellationToken);
 
         return hackathon is null
@@ -242,6 +249,12 @@ public class PublicHackathonService(
             RegistrationDeadline = hackathon.RegistrationDeadline,
             RegistrationStatus = hackathon.RegistrationStatus,
             ImageId = hackathon.ImageId,
+            LogoUrl = hackathon.ImageMedia is null
+                ? null
+                : $"/media/{hackathon.ImageMedia.StorageKey}",
+            ImageUrl = hackathon.ImageMedia is null
+                ? null
+                : $"/media/{hackathon.ImageMedia.StorageKey}",
             DeliveryMethod = hackathon.DeliveryMethod,
             Giveaway = hackathon.Giveaway,
             RegistrationUrl = hackathon.RegistrationUrl,
@@ -250,7 +263,8 @@ public class PublicHackathonService(
             TeamSize = hackathon.TeamSize,
 
             Translations = hackathon.Translations
-                .Where(t => t.LanguageCode == languageCode)
+                .Where(t => t.LanguageCode == languageCode || t.LanguageCode == "en")
+                .OrderByDescending(t => t.LanguageCode == languageCode).Take(1)
                 .Select(t => new CreateHackathonTranslationDto
                 {
                     LanguageCode = t.LanguageCode,

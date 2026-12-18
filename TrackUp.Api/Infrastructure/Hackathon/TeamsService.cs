@@ -12,7 +12,7 @@ public class TeamsService(TrackUpDataContext Db) : ITeamsService
     public async Task<List<TeamResponseDto>?> GetTeamAsync(Guid hackthonId, CancellationToken cancellationToken = default)
     {
         if (!await Db.Hackathons.AnyAsync(h => h.Id == hackthonId && h.IsPublished && !h.IsCancelled, cancellationToken)) return null;
-        return await MapTeamsAsync(Db.Teams.Where(t => t.HackthonId == hackthonId), "en", cancellationToken);
+        return await MapTeamsAsync(Db.Teams.Where(t => t.HackthonId == hackthonId && Db.Users.Any(u => u.Id == t.OwnerId && u.AccountStatus == "active")), "en", cancellationToken);
     }
 
     public Task<List<TeamResponseDto>> GetMyTeamsAsync(string userId, string languageCode = "en", CancellationToken cancellationToken = default) =>

@@ -11,12 +11,12 @@ namespace TrackUp.Api_.Infrastructure.IdentityAuth;
 
 public class EmailConfirmationService(
     UserManager<ApplicationUser> userManager,
-    IResend resend,
     IConfiguration configuration,
-    IWebHostEnvironment environment) : IEmailService
+    IWebHostEnvironment environment,
+    IResend? resend = null) : IEmailService
 {
     private readonly UserManager<ApplicationUser> _userManager = userManager;
-    private readonly IResend _resend = resend;
+    private readonly IResend? _resend = resend;
     private readonly IConfiguration _configuration = configuration;
     private readonly IWebHostEnvironment _environment = environment;
 
@@ -30,7 +30,6 @@ public class EmailConfirmationService(
             return IdentityResult.Failed();
 
         var token = await _userManager.GenerateEmailConfirmationTokenAsync(user);
-        Console.WriteLine($"\n\n\n\n\n\nGenerated token: {token}\n\n\n\n\n"); // Debugging line
         if (string.IsNullOrEmpty(token))
             return IdentityResult.Failed();
         user.EmailConfirmationTokenHash = HashToken(token);
@@ -93,6 +92,18 @@ public class EmailConfirmationService(
         string subject,
         string htmlBody)
     {
+        if (_environment.IsEnvironment("Deployment") && _configuration["Deployment:EmailMode"] == "pickup")
+        {
+            // Evaluator access only, outside the web root. Never log a verification link.
+            var directory = Path.Combine(Path.GetTempPath(), "trackup-mail");
+            if (OperatingSystem.IsLinux())
+                Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            else
+                Directory.CreateDirectory(directory);
+            var path = Path.Combine(directory, $"{Guid.NewGuid():N}.html");
+            await File.WriteAllTextAsync(path, htmlBody);
+            return;
+        }
         var fromEmail =
             _configuration["Resend:FromEmail"] ?? "onboarding@resend.dev";
 
@@ -107,7 +118,7 @@ public class EmailConfirmationService(
 
         message.To.Add(to);
 
-        await _resend.EmailSendAsync(message);
+        await (_resend ?? throw new InvalidOperationException("Email delivery is not configured.")).EmailSendAsync(message);
     }
 
     public async Task InvalidateConfirmationTokenAsync(ApplicationUser user)

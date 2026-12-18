@@ -22,6 +22,7 @@ public class Course
     public string? DurationText { get; set; }
     public string? Prerequisites { get; set; }
     public Guid? ImageId { get; set; }
+    public MediaFile? ImageMedia { get; set; }
     public bool IsPublished { get; set; } = true;
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }

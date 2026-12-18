@@ -47,6 +47,20 @@ public sealed class ProfileController(IProfileService profileService) : Controll
         return profile is null ? NotFound() : Ok(profile);
     }
 
+    [HttpGet("search")]
+    [ProducesResponseType(typeof(IReadOnlyList<UserSearchResultResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> SearchUsers(
+        [FromQuery] string? query,
+        CancellationToken cancellationToken)
+    {
+        if (query?.Length > 100)
+            return BadRequest(new { error = "Search query cannot exceed 100 characters." });
+
+        var results = await profileService.SearchUsersAsync(query ?? string.Empty, cancellationToken);
+        return Ok(results);
+    }
+
     [HttpPut("me")]
     [ProducesResponseType(typeof(MyProfileResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

@@ -141,7 +141,7 @@ namespace TrackUp.Api_.Presentation.Controllers.Auth
             {
                 var user = await _userManager.GetUserAsync(User);
                 if (user is not null)
-                    return Ok(new { authenticated = true, user = ToSessionUser(user) });
+                    return Ok(new { authenticated = true, user = await ToSessionUser(user) });
             }
 
             // If the short-lived access token expired, resume via the refresh cookie.
@@ -163,7 +163,7 @@ namespace TrackUp.Api_.Presentation.Controllers.Auth
             }
 
             SetAuthCookies(result.Tokens);
-            return Ok(new { authenticated = true, user = ToSessionUser(result.User) });
+            return Ok(new { authenticated = true, user = await ToSessionUser(result.User) });
         }
 
         [HttpPost("Refresh")]
@@ -295,8 +295,9 @@ namespace TrackUp.Api_.Presentation.Controllers.Auth
                 });
         }
 
-        private static object ToSessionUser(ApplicationUser user) => new
+        private async Task<object> ToSessionUser(ApplicationUser user) => new
         {
+            isAdmin = await _userManager.IsInRoleAsync(user, "Admin"),
             id = user.Id,
             firstName = user.FirstName,
             lastName = user.LastName,

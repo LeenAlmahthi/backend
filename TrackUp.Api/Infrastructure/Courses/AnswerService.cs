@@ -44,7 +44,7 @@ public sealed class AnswerService(
             Id = Guid.NewGuid(),
             QuestionId = questionId,
             UserId = userId,
-            Body = CourseServiceHelpers.Clean(request.Body),
+            Body = CourseServiceHelpers.CleanContribution(request.Body, "Answer"),
             CreatedAt = now,
             UpdatedAt = now
         };
@@ -83,7 +83,7 @@ public sealed class AnswerService(
             return false;
         }
 
-        answer.Body = CourseServiceHelpers.Clean(request.Body);
+        answer.Body = CourseServiceHelpers.CleanContribution(request.Body, "Answer");
         answer.UpdatedAt = DateTimeOffset.UtcNow;
 
         await db.SaveChangesAsync(cancellationToken);

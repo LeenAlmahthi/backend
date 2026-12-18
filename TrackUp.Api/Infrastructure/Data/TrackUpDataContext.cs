@@ -201,6 +201,13 @@ namespace TrackUp.Api_.Infrastructure.Data
                 .HasMany(h => h.ITFields)
                 .WithMany(i => i.Hackathons)
                 .UsingEntity(j => j.ToTable("HackathonITFields"));
+            builder.Entity<Hackathons>(entity =>
+            {
+                entity.HasOne(hackathon => hackathon.ImageMedia)
+                    .WithMany()
+                    .HasForeignKey(hackathon => hackathon.ImageId)
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
             builder.Entity<HackathonTranslation>(entity =>
             {
                 entity.HasKey(t => new
@@ -331,7 +338,7 @@ namespace TrackUp.Api_.Infrastructure.Data
                 entity.HasIndex(course => course.ImageId).HasDatabaseName("ix_courses_image_id");
                 entity.HasOne(course => course.ITField).WithMany(field => field.Courses)
                     .HasForeignKey(course => course.ITFieldId).OnDelete(DeleteBehavior.Restrict);
-                entity.HasOne<MediaFile>().WithMany(file => file.Courses)
+                entity.HasOne(course => course.ImageMedia).WithMany(file => file.Courses)
                     .HasForeignKey(course => course.ImageId).OnDelete(DeleteBehavior.Restrict);
             });
 
@@ -392,7 +399,6 @@ namespace TrackUp.Api_.Infrastructure.Data
                 entity.Property(question => question.Id).HasColumnName("id");
                 entity.Property(question => question.CourseId).HasColumnName("course_id");
                 entity.Property(question => question.UserId).HasColumnName("user_id");
-                entity.Property(question => question.Title).HasColumnName("title").HasMaxLength(150).IsRequired();
                 entity.Property(question => question.Body).HasColumnName("body").HasMaxLength(2000).IsRequired();
                 entity.Property(question => question.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("now()");
                 entity.Property(question => question.UpdatedAt).HasColumnName("updated_at");

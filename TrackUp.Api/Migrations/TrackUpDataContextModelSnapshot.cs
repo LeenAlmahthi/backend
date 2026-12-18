@@ -17,7 +17,7 @@ namespace TrackUp.Api_.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.13")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -76,6 +76,8 @@ namespace TrackUp.Api_.Migrations
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ImageId");
 
                     b.ToTable("Hackathons");
                 });
@@ -475,6 +477,9 @@ namespace TrackUp.Api_.Migrations
                     b.Property<Guid>("ConversationId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("IsRead")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("SenderId")
                         .IsRequired()
                         .HasColumnType("text");
@@ -841,12 +846,6 @@ namespace TrackUp.Api_.Migrations
                         .HasColumnType("text")
                         .HasColumnName("removed_by");
 
-                    b.Property<string>("Title")
-                        .IsRequired()
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)")
-                        .HasColumnName("title");
-
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -1205,6 +1204,16 @@ namespace TrackUp.Api_.Migrations
                     b.ToTable("RefreshTokens");
                 });
 
+            modelBuilder.Entity("Hackathons", b =>
+                {
+                    b.HasOne("TrackUp.Api_.Domain.Model.Courses.MediaFile", "ImageMedia")
+                        .WithMany()
+                        .HasForeignKey("ImageId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("ImageMedia");
+                });
+
             modelBuilder.Entity("HackathonsITField", b =>
                 {
                     b.HasOne("Hackathons", null)
@@ -1403,12 +1412,14 @@ namespace TrackUp.Api_.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("TrackUp.Api_.Domain.Model.Courses.MediaFile", null)
+                    b.HasOne("TrackUp.Api_.Domain.Model.Courses.MediaFile", "ImageMedia")
                         .WithMany("Courses")
                         .HasForeignKey("ImageId")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("ITField");
+
+                    b.Navigation("ImageMedia");
                 });
 
             modelBuilder.Entity("TrackUp.Api_.Domain.Model.Courses.CourseAnswer", b =>

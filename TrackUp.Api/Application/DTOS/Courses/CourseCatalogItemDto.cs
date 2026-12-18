@@ -21,6 +21,8 @@ public sealed class CourseCatalogItemDto
     public string? Location { get; init; }
     public string? DurationText { get; init; }
     public string? Prerequisites { get; init; }
+    public string? LogoUrl { get; init; }
+    public string? ImageUrl { get; init; }
     public bool IsPublished { get; init; }
     public DateTimeOffset CreatedAt { get; init; }
 }

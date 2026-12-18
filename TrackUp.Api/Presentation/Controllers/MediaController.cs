@@ -21,6 +21,11 @@ public sealed class MediaController(IMediaUploadService mediaUploadService) : Co
         string purpose,
         CancellationToken cancellationToken)
     {
+        if (purpose is "course" or "hackathon" && !User.IsInRole("Admin"))
+        {
+            return Forbid();
+        }
+
         if (file is null)
         {
             return BadRequest(new { error = "An image file is required." });

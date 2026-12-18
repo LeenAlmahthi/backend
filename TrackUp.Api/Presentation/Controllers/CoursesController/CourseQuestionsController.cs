@@ -16,7 +16,7 @@ public sealed class CourseQuestionsController(IQuestionService courses) : Contro
     [HttpPut("{id:guid}")]
     public async Task<IActionResult> EditQuestion(
         Guid id,
-        CourseQuestionWriteDto request,
+        [FromBody] CourseQuestionWriteDto request,
         CancellationToken cancellationToken)
     {
         try
@@ -37,6 +37,10 @@ public sealed class CourseQuestionsController(IQuestionService courses) : Contro
         catch (UnauthorizedAccessException)
         {
             return Forbid();
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(new { error = exception.Message });
         }
     }
 

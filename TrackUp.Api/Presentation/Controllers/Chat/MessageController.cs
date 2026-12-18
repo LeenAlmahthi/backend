@@ -13,6 +13,15 @@ namespace TrackUp.Api_.Presentation.Controllers.Chat;
 [ServiceFilter(typeof(ActiveVerifiedUserFilter))]
 public sealed class MessageController(IMessageService messageService) : ControllerBase
 {
+    [HttpPost("read/{throughId:guid}")]
+    public async Task<IActionResult> MarkRead(Guid conversationId, Guid throughId)
+    {
+        var viewer = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrWhiteSpace(viewer)) return Unauthorized();
+        await messageService.MarkReadAsync(conversationId, viewer, throughId);
+        return NoContent();
+    }
+
     [HttpGet]
     public async Task<IActionResult> GetConversationMessages(Guid conversationId)
     {

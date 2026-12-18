@@ -1,4 +1,5 @@
 ﻿
+using TrackUp.Api_.Infrastructure.Identity;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TrackUp.Api_.Application.DTOS.Hackathon;
@@ -8,8 +9,9 @@ namespace TrackUp.Api_.Presentation.Controllers.Hackathon;
 
 [ApiController]
 [Route("api/admin/hackathons")]
-//[Authorize(Roles = "Admin")]
-[Authorize]
+[Authorize(Roles = "Admin")]
+[ServiceFilter(typeof(ActiveVerifiedUserFilter))]
+[ServiceFilter(typeof(AdminRoleFilter))]
 public class AdminHackathonsController(
     IHackathonManagementService hackathonManagementService
 ) : ControllerBase
@@ -96,7 +98,7 @@ public class AdminHackathonsController(
 
     [HttpPatch("{id:guid}/unpublish")]
     public async Task<IActionResult> UnpublishHackathon(
-        Guid id,
+        Guid id, [FromBody] TrackUp.Api_.Application.DTOS.Admin.AdminReason confirmation,
         CancellationToken cancellationToken)
     {
         await hackathonManagementService.UnpublishHackathonAsync(
